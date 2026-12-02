@@ -1700,21 +1700,46 @@ function onChangeCodigo() {
   // al elegir codigo, sincronizar nombre
   const fk = document.getElementById('sel-codigo').value;
   if(fk) {
-    const p = profesionales.find(p=>p.codigo===fk);
-    if(p) document.getElementById('sel-nombre').value=p.nombre;
+    const idx = buscarIdxProfesional(p=>p.codigo===fk);
+    if(idx>=0) document.getElementById('sel-nombre').value=profesionales[idx].nombre;
   }
   autoSeleccionar();
 }
 
+// Busca el índice del profesional que cumple "coincide" respetando los filtros activos de
+// CESFAM y Profesión (un mismo nombre puede estar en varios centros y el código de agenda
+// se repite entre centros). Si con los filtros no hay coincidencia, usa todas como respaldo.
+// Entre varias coincidencias prefiere: 1) la que cumpla "preferir", 2) la que tenga agenda.
+function buscarIdxProfesional(coincide, preferir){
+  const fc = document.getElementById('sel-cesfam').value;
+  const fp = document.getElementById('sel-prof').value;
+  const todas = [];
+  profesionales.forEach((p,i)=>{ if(coincide(p)) todas.push(i); });
+  if(!todas.length) return -1;
+  const conFiltros = todas.filter(i=>{
+    const p = profesionales[i];
+    return (!fc||p.cesfam===fc) && (!fp||p.profesion===fp);
+  });
+  const cands = conFiltros.length ? conFiltros : todas;
+  const puntaje = i=>{
+    const p = profesionales[i];
+    return (preferir&&preferir(p)?2:0) + (p.bloques&&p.bloques.length?1:0);
+  };
+  let mejor = cands[0];
+  cands.forEach(i=>{ if(puntaje(i)>puntaje(mejor)) mejor=i; });
+  return mejor;
+}
+
 function autoSeleccionar() {
   // si hay nombre o codigo seleccionado, ir directo a ese profesional
+  // (respetando los filtros de CESFAM y Profesión)
   const fn = document.getElementById('sel-nombre').value;
   const fk = document.getElementById('sel-codigo').value;
   if(fn) {
-    const idx = profesionales.findIndex(p=>p.nombre===fn);
+    const idx = buscarIdxProfesional(p=>p.nombre===fn, fk ? (p=>p.codigo===fk) : null);
     if(idx>=0) seleccionarProf(idx);
   } else if(fk) {
-    const idx = profesionales.findIndex(p=>p.codigo===fk);
+    const idx = buscarIdxProfesional(p=>p.codigo===fk);
     if(idx>=0) seleccionarProf(idx);
   }
 }
