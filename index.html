@@ -264,6 +264,8 @@
       <button class="btn-nav" id="btn-prev">◀</button>
       <div class="week-label" id="week-label">—</div>
       <button class="btn-nav" id="btn-next">▶</button>
+      <select id="sel-mes-agenda" class="btn-nav" title="Ir directo a un mes" onchange="irAMesAgenda(this.value)" style="padding:4px 6px;"></select>
+      <button class="btn-nav" id="btn-hoy" title="Ir a la semana de hoy" onclick="irAFechaAgenda(new Date())">Hoy</button>
     </div>
   </div>
   <div class="grid-wrap">
@@ -2198,6 +2200,41 @@ function renderProfHeader(){
 }
 
 // ═══ SEMANA ═══
+// Cuántas semanas hay entre la semana de hoy y la semana que contiene la fecha d (0 = esta semana)
+function offsetDeFecha(d){
+  const lunesDe=x=>{ const y=new Date(x.getFullYear(),x.getMonth(),x.getDate()); const dow=y.getDay(); y.setDate(y.getDate()+(dow===0?-6:1-dow)); return y; };
+  return Math.round((lunesDe(d)-lunesDe(new Date()))/(7*24*60*60*1000));
+}
+function irAFechaAgenda(d){ if(selIdx<0) return; semanaOffset=offsetDeFecha(d); renderSemana(); }
+// valor "AAAA-MM": salta a la semana del día 1 de ese mes (si cae domingo, a la semana siguiente)
+function irAMesAgenda(v){
+  if(!v) return;
+  const [y,m]=v.split('-').map(Number);
+  const d=new Date(y,m-1,1); if(d.getDay()===0) d.setDate(2);
+  irAFechaAgenda(d);
+}
+const MESES_CORTOS=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+// Llena el selector de mes con los meses que cubre la agenda del profesional y marca el mes de la semana visible
+function actualizarSelectorMes(p, lunes){
+  const sel=document.getElementById('sel-mes-agenda'); if(!sel) return;
+  let ini=null, fin=null;
+  (p&&p.bloques||[]).forEach(bl=>{ if(!ini||bl.fechaIni<ini) ini=bl.fechaIni; if(!fin||bl.fechaTer>fin) fin=bl.fechaTer; });
+  const hoyStr=dateStr(new Date());
+  if(!ini){ ini=hoyStr; fin=hoyStr; }
+  const clave=ini.slice(0,7)+'|'+fin.slice(0,7);
+  if(sel.dataset.rango!==clave){
+    sel.dataset.rango=clave;
+    let [y,m]=ini.slice(0,7).split('-').map(Number); const [yf,mf]=fin.slice(0,7).split('-').map(Number);
+    let html='', n=0;
+    while((y<yf || (y===yf && m<=mf)) && n<60){ html+=`<option value="${y}-${String(m).padStart(2,'0')}">${MESES_CORTOS[m-1]} ${y}</option>`; m++; if(m>12){m=1;y++;} n++; }
+    sel.innerHTML=html;
+  }
+  // mes visible = el del jueves de la semana (así una semana que cruza meses muestra el mes donde cae la mayoría)
+  const mie=new Date(lunes); mie.setDate(lunes.getDate()+3);
+  const v=mie.getFullYear()+'-'+String(mie.getMonth()+1).padStart(2,'0');
+  if(![...sel.options].some(o=>o.value===v)) sel.insertAdjacentHTML(v<sel.options[0]?.value?'afterbegin':'beforeend', `<option value="${v}">${MESES_CORTOS[mie.getMonth()]} ${mie.getFullYear()}</option>`);
+  sel.value=v;
+}
 function getLunes(offset){
   const hoy=new Date(),dow=hoy.getDay(),diff=dow===0?-6:1-dow;
   const lunes=new Date(hoy);lunes.setDate(hoy.getDate()+diff+offset*7);return lunes;
@@ -2210,6 +2247,7 @@ function renderSemana(){
   const lunes=getLunes(semanaOffset);
   const fechas=Array.from({length:6},(_,i)=>{const d=new Date(lunes);d.setDate(lunes.getDate()+i);return d;});
   document.getElementById('week-label').textContent=fmt(fechas[0])+' – '+fmt(fechas[5])+'/'+fechas[5].getFullYear();
+  actualizarSelectorMes(p, lunes);
   const porDia={};DIAS_NORM.forEach(d=>porDia[d]=[]);
   p.bloques.forEach(bl=>{
     const diaIdx=DIAS_NORM.indexOf(bl.dia);if(diaIdx<0)return;
