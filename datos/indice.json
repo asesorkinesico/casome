@@ -29,5 +29,8 @@
   "produccion/PRODUCCION_SUR_MERCEDES_200767_2026-01_a_2026-10.json.gz",
   "produccion/PRODUCCION_VILLA_MAGISTERIO_16-972_2026-08_a_2026-10.json.gz",
   "produccion/produccion_TODOS_VILLA_MAGISTERIO.json.gz"
+ ],
+ "citas": [
+  "citas/CITAS_VILLA_MAGISTERIO_2026-01-01_a_2027-12-31.json.gz"
  ]
 }

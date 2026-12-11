@@ -32,6 +32,7 @@
   /* Versión publicada (con datos/): nadie carga ni exporta archivos, los datos llegan solos */
   body.modo-publicado label[for="file-input"], body.modo-publicado label[for="file-input-produccion"],
   body.modo-publicado #file-input, body.modo-publicado #file-input-produccion,
+  body.modo-publicado label[for="file-input-citas"], body.modo-publicado #file-input-citas,
   body.modo-publicado #btn-exportar-completo, body.modo-publicado #modal-exportar{display:none!important;}
 
   /* TABS */
@@ -187,6 +188,8 @@
     <input type="file" id="file-input" accept=".html,.gz,.jsonl" multiple>
     <label style="padding:4px 10px;background:#7c3aed;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-produccion" title="Cargar archivos de producción REM descargados de SISMAULE">📈 Producción</label>
     <input type="file" id="file-input-produccion" accept=".xls,.html,.gz,.jsonl" multiple style="display:none">
+    <label style="padding:4px 10px;background:#0f766e;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-citas" title="Cargar archivos de citas (CITAS_*.json.gz) del reporte Atenciones Diarias de SISMAULE">🗓 Citas</label>
+    <input type="file" id="file-input-citas" accept=".gz,.json" multiple style="display:none">
   </div>
 </header>
 
@@ -224,6 +227,7 @@
   <div class="tab active" id="tab-agenda" onclick="switchTab('agenda')">📅 Agenda</div>
   <div class="tab" id="tab-stats" onclick="switchTab('stats')">📊 Estadísticas</div>
   <div class="tab" id="tab-produccion" onclick="switchTab('produccion')">📈 Producción</div>
+  <div class="tab" id="tab-citas" onclick="switchTab('citas')">🗓 Citas vs Agenda</div>
 </div>
 
 <!-- FILTROS AGENDA -->
@@ -408,6 +412,39 @@
   </div>
 </div>
 
+<!-- PANEL CITAS VS AGENDA -->
+<div id="panel-citas" style="display:none;flex:1;flex-direction:column;overflow:hidden;padding:0;">
+  <div id="citas-upload-zone" style="padding:40px 20px;text-align:center;">
+    <div style="font-size:32px;margin-bottom:10px;">🗓</div>
+    <div style="font-size:14px;color:var(--text2);margin-bottom:6px;">Carga los archivos de citas (CITAS_*.json.gz) del reporte <strong>Atenciones Diarias</strong> de SISMAULE</div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:16px;">Para cruzar con los cupos, carga también las agendas del mismo centro</div>
+    <label class="btn-upload" for="file-input-citas" style="display:inline-block;">Seleccionar archivos</label>
+  </div>
+  <div id="citas-content" style="display:none;flex-direction:column;flex:1;overflow:hidden;">
+    <div style="padding:6px 16px;border-bottom:1px solid var(--border);background:var(--bg2);flex-shrink:0;">
+      <span id="citas-count" style="font-size:11px;color:var(--text3);">0 citas cargadas</span>
+    </div>
+    <div class="stats-controls">
+      <div class="filter-group"><label>CESFAM</label><select id="citas-cesfam" onchange="poblarFiltrosCitas()"><option value="">Todos</option></select></div>
+      <div class="filter-group"><label>Profesión</label><select id="citas-profesion" onchange="poblarFiltrosCitas()"><option value="">Todas</option></select></div>
+      <div class="filter-group"><label>Profesional</label><select id="citas-profesional" onchange="poblarFiltrosCitas()" style="min-width:220px;max-width:260px;"><option value="">Todos</option></select></div>
+      <div class="filter-group"><label>Agenda</label><select id="citas-agenda" style="min-width:220px;max-width:300px;"><option value="">Todas</option></select></div>
+      <div class="filter-sep"></div>
+      <div class="filter-group"><label>Desde</label><input type="date" id="citas-desde"></div>
+      <div class="filter-group"><label>Hasta</label><input type="date" id="citas-hasta"></div>
+      <div class="filter-sep"></div>
+      <div class="filter-group"><label>Confirma cita</label><select id="citas-confirma"><option value="">Todas</option><option value="S">Sí</option><option value="N">No</option></select></div>
+      <div class="filter-group"><label>Atendido</label><select id="citas-atendido"><option value="">Todos</option><option value="S">Sí</option><option value="N">No</option></select></div>
+      <div class="filter-group"><label>Tipo</label><select id="citas-tipo"><option value="">Todos</option></select></div>
+      <button class="btn-stat" onclick="calcularCitas()">Calcular</button>
+      <button class="btn-export" onclick="exportarExcelCitas()">⬇ Excel</button>
+    </div>
+    <div class="stats-body" id="citas-body" style="flex-direction:column;gap:12px;">
+      <div class="stats-empty">Elige el rango de fechas y haz clic en <strong>Calcular</strong> para comparar los cupos de agenda con las citas dadas, confirmadas y atendidas.</div>
+    </div>
+  </div>
+</div>
+
 <script>
 // ═══ LOGIN ═══
 function intentarAcceso(){
@@ -483,7 +520,7 @@ function getColorCesfam(nombre) {
 // ═══ TABS ═══
 function switchTab(tab) {
   tabActual = tab;
-  ['agenda','stats','produccion'].forEach(t=>{
+  ['agenda','stats','produccion','citas'].forEach(t=>{
     const el=document.getElementById('tab-'+t);
     if(el) el.classList.toggle('active', t===tab);
   });
@@ -491,6 +528,8 @@ function switchTab(tab) {
   document.getElementById('panel-agenda').classList.toggle('visible', tab==='agenda');
   document.getElementById('panel-stats').classList.toggle('visible', tab==='stats');
   document.getElementById('panel-produccion').style.display = tab==='produccion' ? 'flex' : 'none';
+  document.getElementById('panel-citas').style.display = tab==='citas' ? 'flex' : 'none';
+  if(tab==='citas') setTimeout(actualizarUICitas, 0);
   if(tab==='stats') setTimeout(poblarSelectsStats, 0);
   if(tab==='produccion') setTimeout(()=>{ poblarSelectsProduccion(); actualizarAgendaSelectProduccion(); }, 0);
 }
@@ -809,11 +848,13 @@ async function cargarDatosPublicados(){
   document.getElementById('prof-count').textContent='Descargando agendas...';
   document.getElementById('produccion-count').textContent='Descargando producción de todos los centros...';
   try{
-    const [agendas,produccionArch]=await Promise.all([
+    const [agendas,produccionArch,citasArch]=await Promise.all([
       Promise.all((indice.agendas||[]).map(bajar)),
       Promise.all((indice.produccion||[]).map(bajar)),
+      Promise.all((indice.citas||[]).map(bajar)),
     ]);
     if(agendas.length) cargarArchivos(agendas);
+    if(citasArch.length) cargarArchivosCitas(citasArch);
     if(produccionArch.length) cargarArchivosProduccion(produccionArch);
   }catch(err){
     console.error('No se pudieron descargar los datos publicados',err);
@@ -1412,14 +1453,15 @@ function palabrasEquivalentes(a,b){
   return distanciaEdicion(a,b)<=tolerancia;
 }
 
-function buscarProfesionalProduccion(codigo, nombreProd){
-  let prof = profesionales.find(p=>p.codigo===codigo);
+// lista: dónde buscar (por defecto, todos los profesionales con agenda cargada)
+function buscarProfesionalProduccion(codigo, nombreProd, lista=profesionales){
+  let prof = codigo ? lista.find(p=>p.codigo===codigo) : null;
   if(prof) return prof;
 
   const tokensProd = normNombreProdTokens(nombreProd);
   if(!tokensProd.length) return null;
 
-  const exactos = profesionales.filter(p=>{
+  const exactos = lista.filter(p=>{
     const tokensP = new Set(normNombreProdTokens(p.nombre));
     return tokensP.size===tokensProd.length && tokensProd.every(t=>tokensP.has(t));
   });
@@ -1429,7 +1471,7 @@ function buscarProfesionalProduccion(codigo, nombreProd){
   // en el nombre de agenda (igual, o con muy pocas letras de diferencia), exigiendo al menos
   // 3 palabras en común (o todas, si el nombre tiene menos de 3) para evitar falsos positivos.
   const minCoincidencias = Math.min(3, tokensProd.length);
-  const difusos = profesionales.filter(p=>{
+  const difusos = lista.filter(p=>{
     const tokensP = normNombreProdTokens(p.nombre);
     let coincidencias=0;
     tokensProd.forEach(tp=>{
@@ -1629,6 +1671,258 @@ function exportarExcelProduccion(){
   ws['!cols'] = [{wch:12},{wch:8},{wch:40},{wch:38},{wch:16},{wch:32},...columnas.map(()=>({wch:26}))];
   XLSX.utils.book_append_sheet(wb, ws, 'Producción');
   XLSX.writeFile(wb, `CASOME_produccion_${Date.now()}.xlsx`);
+}
+
+// ═══ CITAS VS AGENDA ═══
+// Datos del reporte de SISMAULE "Estadística Diaria > Reportes > Atenciones Diarias"
+// (call_center/reportes/reporte_pacientes_atendidos.php, máximo 31 días por consulta): una fila por cita
+// agendada, con la fecha en que se confirmó la llegada del paciente y si fue atendido (S/N).
+// Archivo CITAS_<CENTRO>_<desde>_a_<hasta>.json.gz: {v:1, centro, cols:[...], pool:[textos], filas:"pos,pos,...;..."}.
+// Al descargar se guardan SOLO estas columnas: nunca RUT ni nombre del paciente, folio ni interconsulta.
+const COLUMNAS_CITAS_PROHIBIDAS = new Set(['RUT','RUT_DV','PACIENTE','FOLIO','INTERCONSULTA']);
+let citas = [];
+const citasArchivos = new Set();
+
+function escCitas(s){
+  return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+// Nombres de agenda y de profesión comparables entre el reporte de citas y las agendas
+// (sin tildes ni espacios dobles; en la profesión, además sin paréntesis ni puntos: "ENFERMERA(O)" = "ENFERMERAO")
+function normAgendaCitas(s){ return normAcento(s); }
+function normProfesionCitas(s){ return normAcento(s).replace(/[^A-Z0-9]/g,''); }
+
+async function cargarArchivosCitas(files){
+  const fallidos=[];
+  for(const file of Array.from(files)){
+    if(citasArchivos.has(file.name)) continue;
+    try{
+      let stream=file.stream();
+      if(/\.gz$/i.test(file.name)) stream=stream.pipeThrough(new DecompressionStream('gzip'));
+      const d=JSON.parse(await new Response(stream).text());
+      if(d.v!==1 || !Array.isArray(d.cols) || typeof d.filas!=='string') throw new Error('formato de archivo de citas desconocido');
+      // Privacidad: si un archivo trae columnas con datos de pacientes, no se carga
+      if(d.cols.some(c=>COLUMNAS_CITAS_PROHIBIDAS.has(normAcento(c)) || esColumnaPersonal(c))) throw new Error('trae columnas con datos personales de pacientes');
+      const pos={}; d.cols.forEach((c,i)=>{ pos[normAcento(c)]=i; });
+      const pool=d.pool;
+      const centro=internar((d.centro||'').replace(/_/g,' ').trim());
+      const lineas=d.filas.split(';');
+      for(const linea of lineas){
+        if(!linea) continue;
+        const f=linea.split(',');
+        const v=c=>{ const p=pos[c]; return p===undefined ? '' : (pool[f[p]]||''); };
+        const [dia,hora]=v('FECHA').split(' ');
+        const fechaISO=fechaProdAISO(dia||'');
+        if(!fechaISO) continue;
+        const fechaConfirma=v('FECHA CONFIRMA CITA');
+        citas.push({
+          cesfam: centro,
+          fechaISO,
+          hora: internar(hora||''),
+          profesion: internar(v('PROFESION')),
+          profesional: internar(v('PROFESIONAL')),
+          agenda: internar(v('AGENDA')),
+          tipo: internar(v('GLOSA TIPO ATENCION')),
+          confirmada: fechaConfirma!=='',
+          fechaConfirma: internar(fechaConfirma),
+          usuarioConfirma: internar(v('NOMBRE USUARIO CONFIRMA CITA') || v('USUARIO CONFIRMA CITA')),
+          atendido: v('ATENDIDO').toUpperCase()==='S',
+          fechaAtencion: internar(v('FECHA ATENCION')),
+          tipoHora: internar(v('TIPO HORA')),
+          edad: internar(v('EDAD')),
+          sexo: internar(v('SEXO')),
+          prevision: internar(v('PREVISION')),
+        });
+      }
+      citasArchivos.add(file.name);
+    }catch(err){
+      console.error('Citas: no se pudo leer '+file.name, err);
+      fallidos.push(file.name);
+    }
+  }
+  if(fallidos.length) alert('No se pudieron cargar estos archivos de citas:\n\n• '+fallidos.join('\n• '));
+  actualizarUICitas();
+}
+
+function actualizarUICitas(){
+  const hay=citas.length>0;
+  document.getElementById('citas-upload-zone').style.display=hay?'none':'';
+  document.getElementById('citas-content').style.display=hay?'flex':'none';
+  if(!hay) return;
+  document.getElementById('tabs').classList.add('visible');
+  let min='9999', max='0000';
+  for(const c of citas){ if(c.fechaISO<min) min=c.fechaISO; if(c.fechaISO>max) max=c.fechaISO; }
+  const fmt=s=>s.split('-').reverse().join('/');
+  document.getElementById('citas-count').textContent=
+    `${citas.length.toLocaleString('es-CL')} citas cargadas (del ${fmt(min)} al ${fmt(max)})`
+    + (profesionales.length ? '' : ' · ⚠ Sin agendas cargadas: no se pueden contar los cupos');
+  // Rango inicial: el mes en curso (dentro de lo cargado)
+  const desde=document.getElementById('citas-desde'), hasta=document.getElementById('citas-hasta');
+  if(!desde.value || !hasta.value){
+    const hoy=new Date(), iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    let d1=iso(new Date(hoy.getFullYear(),hoy.getMonth(),1)), d2=iso(new Date(hoy.getFullYear(),hoy.getMonth()+1,0));
+    if(d1<min) d1=min; if(d2>max) d2=max; if(d1>d2){ d1=min; d2=max; }
+    desde.value=d1; hasta.value=d2;
+  }
+  poblarFiltrosCitas();
+}
+
+function opcionesSelectCitas(id, valores, etiquetaTodos){
+  const s=document.getElementById(id), actual=s.value;
+  s.innerHTML=`<option value="">${etiquetaTodos}</option>`+valores.map(v=>`<option value="${escCitas(v)}">${escCitas(v)}</option>`).join('');
+  if(valores.includes(actual)) s.value=actual;
+}
+
+// Filtros en cascada: CESFAM → Profesión → Profesional → Agenda
+function poblarFiltrosCitas(){
+  const ordenar=arr=>[...new Set(arr)].filter(Boolean).sort((a,b)=>a.localeCompare(b,'es'));
+  opcionesSelectCitas('citas-cesfam', ordenar(citas.map(c=>c.cesfam)), 'Todos');
+  const fc=document.getElementById('citas-cesfam').value;
+  const b1=citas.filter(c=>!fc||c.cesfam===fc);
+  opcionesSelectCitas('citas-profesion', ordenar(b1.map(c=>c.profesion)), 'Todas');
+  const fp=document.getElementById('citas-profesion').value;
+  const b2=b1.filter(c=>!fp||c.profesion===fp);
+  opcionesSelectCitas('citas-profesional', ordenar(b2.map(c=>c.profesional)), 'Todos');
+  const fn=document.getElementById('citas-profesional').value;
+  const b3=b2.filter(c=>!fn||c.profesional===fn);
+  opcionesSelectCitas('citas-agenda', ordenar(b3.map(c=>c.agenda)), 'Todas');
+  opcionesSelectCitas('citas-tipo', ordenar(citas.map(c=>c.tipo)), 'Todos');
+}
+
+function calcularCitas(){
+  const val=id=>document.getElementById(id).value;
+  const fc=val('citas-cesfam'), fp=val('citas-profesion'), fn=val('citas-profesional'), fa=val('citas-agenda');
+  const desde=val('citas-desde'), hasta=val('citas-hasta');
+  const fConfirma=val('citas-confirma'), fAtendido=val('citas-atendido'), fTipo=val('citas-tipo');
+  const body=document.getElementById('citas-body');
+  if(!desde || !hasta || desde>hasta){
+    body.innerHTML='<div class="stats-empty">Elige un rango de fechas válido (Desde y Hasta).</div>';
+    return;
+  }
+  const faNorm=fa?normAgendaCitas(fa):'';
+
+  // Citas del rango (sin los filtros Confirma/Atendido: sirven para emparejar profesionales)
+  const delRango=citas.filter(c=>(!fc||c.cesfam===fc) && (!fp||c.profesion===fp) && (!fn||c.profesional===fn)
+    && c.fechaISO>=desde && c.fechaISO<=hasta);
+  const filtradas=delRango.filter(c=>(!fa||c.agenda===fa) && (!fTipo||c.tipo===fTipo)
+    && (!fConfirma || c.confirmada===(fConfirma==='S'))
+    && (!fAtendido || c.atendido===(fAtendido==='S')));
+
+  // Profesionales con agenda que entran en el filtro (mismo CESFAM y profesión)
+  const fcNorm=normAcento(fc), fpNorm=normProfesionCitas(fp);
+  const candidatos=profesionales.filter(p=>(!fc || normAcento(p.cesfam)===fcNorm) && (!fp || normProfesionCitas(p.profesion)===fpNorm));
+
+  // Emparejar cada nombre del reporte con su agenda (por nombre, igual que en Producción)
+  const nombresCitas=fn ? [fn] : [...new Set(delRango.map(c=>c.profesional))];
+  const profDeNombre=new Map(), nombreDeProf=new Map();
+  nombresCitas.forEach(n=>{
+    // normAcento: el reporte de citas trae tildes ("AVILÉS IBÁÑEZ") y las agendas no ("AVILES IBANEZ")
+    const p=buscarProfesionalProduccion(null, normAcento(n), candidatos);
+    profDeNombre.set(n, p);
+    if(p && !nombreDeProf.has(p)) nombreDeProf.set(p, n);
+  });
+  const sinAgenda=nombresCitas.filter(n=>!profDeNombre.get(n));
+  if(sinAgenda.length) console.info(`Citas CASOME: ${sinAgenda.length} profesional(es) con citas pero sin agenda cargada (sin cupos):`, sinAgenda);
+
+  // Grupos profesional × agenda
+  const grupos=new Map();
+  const grupo=(clavePersona, nombre, profesion, agenda)=>{
+    const k=clavePersona+'\u0001'+normAgendaCitas(agenda);
+    let g=grupos.get(k);
+    if(!g){ g={nombre, profesion, agenda, cupos:0, cuposBloq:0, citas:0, confirmadas:0, atendidas:0}; grupos.set(k,g); }
+    return g;
+  };
+  const clavePersonaDe=n=>{ const p=profDeNombre.get(n); return p ? 'P:'+p.filename : 'N:'+n; };
+
+  // Cupos de agenda en el rango. Se cuentan también los de agendas marcadas "BLOQUEADA": en SISMAULE
+  // esas agendas igual reciben citas (ej. Toma de muestra de marzo 2026: bloqueada y con 274 citas).
+  const profsConCupos = fn ? (profDeNombre.get(fn) ? [profDeNombre.get(fn)] : []) : candidatos;
+  profsConCupos.forEach(p=>{
+    p.bloques.forEach(bl=>{
+      if(faNorm && normAgendaCitas(bl.agenda)!==faNorm) return;
+      const n=fechasEnRango(bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta);
+      if(!n) return;
+      const g=grupo('P:'+p.filename, nombreDeProf.get(p)||p.nombre, p.profesion, bl.agenda);
+      g.cupos+=n;
+      if(bl.bloqueada) g.cuposBloq+=n;
+    });
+  });
+  filtradas.forEach(c=>{
+    const g=grupo(clavePersonaDe(c.profesional), c.profesional, c.profesion, c.agenda);
+    g.citas++;
+    if(c.confirmada) g.confirmadas++;
+    if(c.atendido) g.atendidas++;
+  });
+
+  const filas=[...grupos.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es') || b.cupos-a.cupos);
+  const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,cuposBloq:0,citas:0,confirmadas:0,atendidas:0});
+  window._citasResumen=filas; window._citasFiltradas=filtradas; window._citasRango={desde,hasta};
+
+  if(!filas.length){
+    body.innerHTML='<div class="stats-empty">No hay cupos ni citas con esos filtros.</div>';
+    return;
+  }
+  const pct=(a,b)=>b>0 ? Math.round(a/b*100)+'%' : '—';
+  const colorPct=(a,b)=>{ if(!b) return 'var(--text)'; const r=a/b; return r>=0.9?'#10b981':(r>=0.7?'#f59e0b':'#ef4444'); };
+  const filtrosTxt=[fConfirma?`Confirma cita = ${fConfirma==='S'?'Sí':'No'}`:'', fAtendido?`Atendido = ${fAtendido==='S'?'Sí':'No'}`:'', fTipo?`Tipo = ${fTipo}`:''].filter(Boolean).join(' · ');
+  const kpi=(titulo,valor,color,nota)=>`<div style="min-width:120px;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">${titulo}</div><div style="font-size:22px;font-weight:700;${color?'color:'+color+';':''}">${valor}</div>${nota?`<div style="font-size:10px;color:var(--text3);">${nota}</div>`:''}</div>`;
+
+  const resumenHTML=`<div style="background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.35);border-radius:8px;padding:10px 14px;flex-shrink:0;">
+    <div style="font-size:9px;color:#34d399;text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin-bottom:8px;">⚖ Eficiencia de la agenda${filtrosTxt?' · '+escCitas(filtrosTxt):''}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:24px;">
+      ${kpi('Cupos de agenda', tot.cupos.toLocaleString('es-CL'), '#60a5fa', tot.cuposBloq ? `incluye ${tot.cuposBloq.toLocaleString('es-CL')} de agendas "bloqueadas"` : '')}
+      ${kpi('Citas agendadas', tot.citas.toLocaleString('es-CL'), '', '')}
+      ${kpi('% Uso de la agenda', pct(tot.citas,tot.cupos), colorPct(tot.citas,tot.cupos), 'citas ÷ cupos')}
+      ${kpi('Confirmaron cita', tot.confirmadas.toLocaleString('es-CL'), '', pct(tot.confirmadas,tot.citas)+' de las citas')}
+      ${kpi('Atendidos', tot.atendidas.toLocaleString('es-CL'), '#10b981', pct(tot.atendidas,tot.citas)+' de las citas')}
+      ${kpi('No atendidos', (tot.citas-tot.atendidas).toLocaleString('es-CL'), '#ef4444', pct(tot.citas-tot.atendidas,tot.citas)+' de las citas')}
+      ${kpi('Atendidos ÷ cupos', pct(tot.atendidas,tot.cupos), colorPct(tot.atendidas,tot.cupos), 'eficiencia real')}
+    </div>
+  </div>`;
+
+  const th=(t,num)=>`<th style="${num?'text-align:right;':''}">${t}</th>`;
+  const td=(t,num,extra)=>`<td${num?' class="num"':''}${extra?' style="'+extra+'"':''}>${t}</td>`;
+  const tablaHTML=`<div class="stats-table-wrap" style="flex-shrink:0;">
+    <table>
+      <thead><tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1)}${th('Citas',1)}${th('Confirmaron',1)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Uso',1)}${th('% Atendidos',1)}</tr></thead>
+      <tbody>
+        ${filas.map(g=>`<tr>${td(escCitas(g.nombre)+`<div style="font-size:10px;color:var(--text3);">${escCitas(g.profesion)}</div>`)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,g.cupos),1,'color:'+colorPct(g.citas,g.cupos))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`).join('')}
+        <tr style="font-weight:700;">${td('TOTAL')}${td('')}${td(tot.cupos,1)}${td(tot.citas,1)}${td(tot.confirmadas,1)}${td(tot.atendidas,1)}${td(tot.citas-tot.atendidas,1)}${td(pct(tot.citas,tot.cupos),1)}${td(pct(tot.atendidas,tot.citas),1)}</tr>
+      </tbody>
+    </table>
+  </div>`;
+
+  // Quién confirmó las citas (funcionarios del SOME / recepción)
+  const porUsuario={};
+  filtradas.forEach(c=>{ if(c.confirmada){ const u=c.usuarioConfirma||'(sin nombre)'; porUsuario[u]=(porUsuario[u]||0)+1; } });
+  const usuarios=Object.entries(porUsuario).sort((a,b)=>b[1]-a[1]);
+  const usuariosHTML=usuarios.length ? `<div class="stats-table-wrap" style="flex-shrink:0;max-width:520px;">
+    <table><thead><tr>${th('Usuario que confirmó la cita')}${th('Citas',1)}</tr></thead>
+    <tbody>${usuarios.map(([u,n])=>`<tr>${td(escCitas(u))}${td(n,1)}</tr>`).join('')}</tbody></table>
+  </div>` : '';
+
+  body.innerHTML=resumenHTML+tablaHTML+usuariosHTML;
+  body.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+function exportarExcelCitas(){
+  const filas=window._citasResumen, det=window._citasFiltradas;
+  if(!filas || !filas.length){ alert('Primero calcula con algún filtro.'); return; }
+  const pct=(a,b)=>b>0 ? Math.round(a/b*100)/100 : '';
+  const wb=XLSX.utils.book_new();
+  const ws1=XLSX.utils.aoa_to_sheet([
+    ['Profesional','Profesión','Agenda','Cupos','Citas','Confirmaron','Atendidos','No atendidos','% Uso (citas/cupos)','% Atendidos (atendidos/citas)'],
+    ...filas.map(g=>[g.nombre,g.profesion,g.agenda,g.cupos,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,g.cupos),pct(g.atendidas,g.citas)])
+  ]);
+  ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:8},{wch:8},{wch:12},{wch:10},{wch:12},{wch:12},{wch:14}];
+  XLSX.utils.book_append_sheet(wb, ws1, 'Resumen');
+  const ws2=XLSX.utils.aoa_to_sheet([
+    ['Fecha','Hora','CESFAM','Profesión','Profesional','Agenda','Tipo','Confirmó cita','Fecha confirma','Usuario confirma','Atendido','Fecha atención','Tipo hora','Edad','Sexo','Previsión'],
+    ...det.map(c=>[c.fechaISO.split('-').reverse().join('/'),c.hora,c.cesfam,c.profesion,c.profesional,c.agenda,c.tipo,c.confirmada?'Sí':'No',c.fechaConfirma,c.usuarioConfirma,c.atendido?'Sí':'No',c.fechaAtencion,c.tipoHora,c.edad,c.sexo,c.prevision])
+  ]);
+  ws2['!cols']=[{wch:11},{wch:6},{wch:18},{wch:20},{wch:32},{wch:46},{wch:9},{wch:8},{wch:16},{wch:30},{wch:8},{wch:12},{wch:8},{wch:7},{wch:5},{wch:14}];
+  XLSX.utils.book_append_sheet(wb, ws2, 'Detalle');
+  const r=window._citasRango||{};
+  XLSX.writeFile(wb, `CASOME_citas_${r.desde||''}_${r.hasta||''}.xlsx`);
 }
 
 // ═══ UI AGENDA ═══
@@ -2817,6 +3111,7 @@ function exportarCompleto(){
 // ═══ EVENTOS ═══
 document.getElementById('file-input').addEventListener('change',e=>{cargarArchivos(e.target.files);e.target.value='';});
 document.getElementById('file-input-produccion').addEventListener('change',e=>{cargarArchivosProduccion(e.target.files);e.target.value='';});
+document.getElementById('file-input-citas').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';cargarArchivosCitas(f);});
 const dropArea=document.getElementById('drop-area');
 dropArea.addEventListener('dragover',e=>{e.preventDefault();dropArea.classList.add('drag-over');});
 dropArea.addEventListener('dragleave',()=>dropArea.classList.remove('drag-over'));
