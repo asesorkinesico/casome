@@ -32,5 +32,8 @@
  ],
  "citas": [
   "citas/CITAS_VILLA_MAGISTERIO_2026-01-01_a_2027-12-31.json.gz"
+ ],
+ "bloqueos": [
+  "bloqueos/BLOQUEOS_VILLA_MAGISTERIO_2026-01-01_a_2027-12-31.json.gz"
  ]
 }

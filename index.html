@@ -33,6 +33,7 @@
   body.modo-publicado label[for="file-input"], body.modo-publicado label[for="file-input-produccion"],
   body.modo-publicado #file-input, body.modo-publicado #file-input-produccion,
   body.modo-publicado label[for="file-input-citas"], body.modo-publicado #file-input-citas,
+  body.modo-publicado label[for="file-input-bloqueos"], body.modo-publicado #file-input-bloqueos,
   body.modo-publicado #btn-exportar-completo, body.modo-publicado #modal-exportar{display:none!important;}
 
   /* TABS */
@@ -190,6 +191,8 @@
     <input type="file" id="file-input-produccion" accept=".xls,.html,.gz,.jsonl" multiple style="display:none">
     <label style="padding:4px 10px;background:#0f766e;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-citas" title="Cargar archivos de citas (CITAS_*.json.gz) del reporte Atenciones Diarias de SISMAULE">🗓 Citas</label>
     <input type="file" id="file-input-citas" accept=".gz,.json" multiple style="display:none">
+    <label style="padding:4px 10px;background:#b91c1c;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-bloqueos" title="Cargar archivos de bloqueos (BLOQUEOS_*.json.gz) de Administración de Bloqueos de SISMAULE">🔒 Bloqueos</label>
+    <input type="file" id="file-input-bloqueos" accept=".gz,.json" multiple style="display:none">
   </div>
 </header>
 
@@ -599,9 +602,81 @@ function normText(s){
     .replace(/\s+/g,' ').trim();
 }
 
-// Determina si un bloque específico está bloqueado (funcionalidad de bloqueos deshabilitada)
-function esBloqueadoPorExcel(){
-  return {bloqueado:false, causa:''};
+// ═══ BLOQUEOS SISMAULE (Administración de Agendas → Administ. de Bloqueos) ═══
+// Archivo BLOQUEOS_<CENTRO>_<desde>_a_<hasta>.json.gz = {v:1, centro, bloqueos:[{n,tipo,fi,ft,rec,recurso,agenda,dia,motivo,obs,usuario,fechaBloqueo}]}
+// Solo se usan los tipos RECURSO (todo el profesional), AGENDA (una agenda) y DIA (un día de la semana de una agenda).
+// Los de tipo HORA no se usan: SISMAULE no dice qué hora bloquean (decisión de Fabián, dic 2026).
+const TIPOS_BLOQUEO_VALIDOS = new Set(['RECURSO','AGENDA','DIA']);
+const DIA_DE_FECHA = ['DOMINGO','LUNES','MARTES','MIERCOLES','JUEVES','VIERNES','SABADO'];
+const bloqueosArchivos = new Set();
+function normBloq(s){ return normText(String(s||'')).replace(/[^A-Z0-9]/g,''); }
+function indexarBloqueos(){
+  bloqueosIdx = {};
+  bloqueos.forEach(b=>{
+    const c = normBloq(b.cesfam);
+    // Se busca por código del profesional + CESFAM (los códigos se repiten entre centros) y, de respaldo, por nombre
+    for(const k of ['C:'+b.cod+'|'+c, 'N:'+normBloq(b.recurso)+'|'+c]) (bloqueosIdx[k] = bloqueosIdx[k] || []).push(b);
+  });
+  bloqueosCargados = bloqueos.length > 0;
+}
+function bloqueosDeProf(p){
+  if(!bloqueosCargados || !p || typeof p !== 'object') return [];
+  const c = normBloq(p.cesfam);
+  return bloqueosIdx['C:'+p.codigo+'|'+c] || bloqueosIdx['N:'+normBloq(p.nombre)+'|'+c] || [];
+}
+function bloqueoQueAplica(lista, agendaN, fecha){
+  for(const b of lista){
+    if(fecha < b.fechaIni || fecha > b.fechaTer) continue;
+    if(b.agendaN && b.agendaN !== agendaN) continue;
+    if(b.dia){
+      const [y,m,d] = fecha.split('-').map(Number);
+      if(DIA_DE_FECHA[new Date(Date.UTC(y,m-1,d)).getUTCDay()] !== b.dia) continue;
+    }
+    return b;
+  }
+  return null;
+}
+function textoBloqueo(b){
+  const quien = b.tipo==='RECURSO' ? 'todo el profesional' : (b.tipo==='DIA' ? 'los '+b.dia.toLowerCase()+' de esta agenda' : 'esta agenda');
+  return (b.motivo||'sin motivo') + (b.obs && b.obs!==b.motivo ? ' · '+b.obs : '') + ' (bloquea '+quien+')';
+}
+// p = profesional (objeto con codigo, nombre y cesfam)
+function esBloqueadoPorExcel(p, agenda, fecha){
+  const b = bloqueoQueAplica(bloqueosDeProf(p), normBloq(agenda), fecha);
+  return b ? {bloqueado:true, causa:textoBloqueo(b), b} : {bloqueado:false, causa:''};
+}
+async function cargarArchivosBloqueos(files){
+  const fallidos=[]; let nuevos=0;
+  const aISO = s => { const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s||''); return m ? m[3]+'-'+m[2]+'-'+m[1] : ''; };
+  const vistos = new Set(bloqueos.map(b=>b.cesfam+'|'+b.n));
+  for(const file of Array.from(files)){
+    if(bloqueosArchivos.has(file.name)) continue;
+    try{
+      let stream=file.stream();
+      if(/\.gz$/i.test(file.name)) stream=stream.pipeThrough(new DecompressionStream('gzip'));
+      const d=JSON.parse(await new Response(stream).text());
+      if(d.v!==1 || !Array.isArray(d.bloqueos)) throw new Error('formato de archivo de bloqueos desconocido');
+      const centro=(d.centro||'').replace(/_/g,' ').trim();
+      d.bloqueos.forEach(x=>{
+        const tipo=normText(x.tipo||'');
+        if(!TIPOS_BLOQUEO_VALIDOS.has(tipo)) return;
+        const fechaIni=aISO(x.fi), fechaTer=aISO(x.ft);
+        if(!fechaIni || !fechaTer) return;
+        const clave=centro+'|'+x.n;
+        if(vistos.has(clave)) return; vistos.add(clave);
+        bloqueos.push({n:x.n, tipo, cesfam:centro, cod:String(x.rec||'').trim(), recurso:x.recurso||'',
+          agenda: tipo==='RECURSO' ? '' : (x.agenda||''), agendaN: tipo==='RECURSO' ? '' : normBloq(x.agenda),
+          dia: tipo==='DIA' ? normText(x.dia||'') : '', fechaIni, fechaTer,
+          motivo:(x.motivo||'').trim(), obs:(x.obs||'').trim(), usuario:x.usuario||'', fechaBloqueo:x.fechaBloqueo||''});
+        nuevos++;
+      });
+      bloqueosArchivos.add(file.name);
+    }catch(err){ console.error('Bloqueos: no se pudo leer',file.name,err); fallidos.push(file.name); }
+  }
+  indexarBloqueos();
+  console.info(`Bloqueos CASOME: ${nuevos} bloqueo(s) cargados (${bloqueos.length} en total)`);
+  if(fallidos.length) alert('No se pudieron leer estos archivos de bloqueos:\n'+fallidos.join('\n'));
+  if(selIdx>=0 && typeof renderSemana==='function') renderSemana();
 }
 
 // ═══ CARGA ═══
@@ -847,11 +922,13 @@ async function cargarDatosPublicados(){
   document.getElementById('prof-count').textContent='Descargando agendas...';
   document.getElementById('produccion-count').textContent='Descargando producción de todos los centros...';
   try{
-    const [agendas,produccionArch,citasArch]=await Promise.all([
+    const [agendas,produccionArch,citasArch,bloqueosArch]=await Promise.all([
       Promise.all((indice.agendas||[]).map(bajar)),
       Promise.all((indice.produccion||[]).map(bajar)),
       Promise.all((indice.citas||[]).map(bajar)),
+      Promise.all((indice.bloqueos||[]).map(bajar)),
     ]);
+    if(bloqueosArch.length) await cargarArchivosBloqueos(bloqueosArch);
     if(agendas.length) cargarArchivos(agendas);
     if(citasArch.length) cargarArchivosCitas(citasArch);
     if(produccionArch.length) cargarArchivosProduccion(produccionArch);
@@ -1826,7 +1903,7 @@ function calcularCitas(){
   const grupo=(clavePersona, nombre, profesion, agenda)=>{
     const k=clavePersona+'\u0001'+normAgendaCitas(agenda);
     let g=grupos.get(k);
-    if(!g){ g={nombre, profesion, agenda, cupos:0, cuposBloq:0, citas:0, confirmadas:0, atendidas:0}; grupos.set(k,g); }
+    if(!g){ g={nombre, profesion, agenda, cupos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0}; grupos.set(k,g); }
     return g;
   };
   const clavePersonaDe=n=>{ const p=profDeNombre.get(n); return p ? 'P:'+p.filename : 'N:'+n; };
@@ -1834,6 +1911,8 @@ function calcularCitas(){
   // Cupos de agenda en el rango. Se cuentan también los de agendas marcadas "BLOQUEADA": en SISMAULE
   // esas agendas igual reciben citas (ej. Toma de muestra de marzo 2026: bloqueada y con 274 citas).
   const profsConCupos = fn ? (profDeNombre.get(fn) ? [profDeNombre.get(fn)] : []) : candidatos;
+  // Cupos bloqueados en Administración de Bloqueos de SISMAULE (tipos RECURSO, AGENDA y DÍA), por motivo
+  const porMotivo = new Map();
   profsConCupos.forEach(p=>{
     p.bloques.forEach(bl=>{
       if(faNorm && normAgendaCitas(bl.agenda)!==faNorm) return;
@@ -1842,6 +1921,10 @@ function calcularCitas(){
       const g=grupo('P:'+p.filename, nombreDeProf.get(p)||p.nombre, p.profesion, bl.agenda);
       g.cupos+=n;
       if(bl.bloqueada) g.cuposBloq+=n;
+      if(bloqueosCargados) g.bloqueados+=recorrerBloqueadosEnRango(p, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, b=>{
+        const k=(b.motivo||'(sin motivo)');
+        const m=porMotivo.get(k)||{motivo:k, cupos:0, tipos:{}}; m.cupos++; m.tipos[b.tipo]=(m.tipos[b.tipo]||0)+1; porMotivo.set(k,m);
+      });
     });
   });
   filtradas.forEach(c=>{
@@ -1852,17 +1935,18 @@ function calcularCitas(){
   });
 
   const filas=[...grupos.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es') || b.cupos-a.cupos);
-  const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,cuposBloq:0,citas:0,confirmadas:0,atendidas:0});
+  const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,cuposBloq:0,bloqueados:0,citas:0,confirmadas:0,atendidas:0});
   // Total de cada agenda sumando a todos los profesionales del filtro
   const porAgendaMap=new Map();
   filas.forEach(g=>{
     const k=normAgendaCitas(g.agenda);
     let t=porAgendaMap.get(k);
-    if(!t){ t={agenda:g.agenda, cupos:0, cuposBloq:0, citas:0, confirmadas:0, atendidas:0, nProfs:0}; porAgendaMap.set(k,t); }
-    t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; t.nProfs++;
+    if(!t){ t={agenda:g.agenda, cupos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0, nProfs:0}; porAgendaMap.set(k,t); }
+    t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; t.nProfs++;
   });
   const porAgendaTotal=[...porAgendaMap.values()].sort((a,b)=>b.cupos-a.cupos || b.citas-a.citas);
-  window._citasResumen=filas; window._citasPorAgenda=fn?[]:porAgendaTotal; window._citasTotal=tot; window._citasFiltradas=filtradas; window._citasRango={desde,hasta};
+  const motivos=[...porMotivo.values()].sort((a,b)=>b.cupos-a.cupos);
+  window._citasResumen=filas; window._citasPorAgenda=fn?[]:porAgendaTotal; window._citasMotivos=motivos; window._citasTotal=tot; window._citasFiltradas=filtradas; window._citasRango={desde,hasta};
 
   if(!filas.length){
     body.innerHTML='<div class="stats-empty">No hay cupos ni citas con esos filtros.</div>';
@@ -1873,22 +1957,27 @@ function calcularCitas(){
   const filtrosTxt=[fConfirma?`Confirma cita = ${fConfirma==='S'?'Sí':'No'}`:'', fAtendido?`Atendido = ${fAtendido==='S'?'Sí':'No'}`:''].filter(Boolean).join(' · ');
   const kpi=(titulo,valor,color,nota)=>`<div style="min-width:120px;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">${titulo}</div><div style="font-size:22px;font-weight:700;${color?'color:'+color+';':''}">${valor}</div>${nota?`<div style="font-size:10px;color:var(--text3);">${nota}</div>`:''}</div>`;
 
+  // Con bloqueos cargados, el % de uso se calcula sobre los cupos disponibles (cupos − bloqueados)
+  const conBloq=bloqueosCargados;
+  const disp=g=>conBloq ? g.cupos-g.bloqueados : g.cupos;
   const resumenHTML=`<div style="background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.35);border-radius:8px;padding:10px 14px;flex-shrink:0;">
     <div style="font-size:9px;color:#34d399;text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin-bottom:8px;">⚖ Eficiencia de la agenda${filtrosTxt?' · '+escCitas(filtrosTxt):''}</div>
     <div style="display:flex;flex-wrap:wrap;gap:24px;">
-      ${kpi('Cupos de agenda', tot.cupos.toLocaleString('es-CL'), '#60a5fa', tot.cuposBloq ? `incluye ${tot.cuposBloq.toLocaleString('es-CL')} de agendas "bloqueadas"` : '')}
+      ${kpi('Cupos de agenda', tot.cupos.toLocaleString('es-CL'), '#60a5fa', tot.cuposBloq ? `incluye ${tot.cuposBloq.toLocaleString('es-CL')} de agendas con la marca "BLOQUEADA" (igual reciben citas)` : '')}
+      ${conBloq ? kpi('Cupos bloqueados', tot.bloqueados.toLocaleString('es-CL'), '#ef4444', pct(tot.bloqueados,tot.cupos)+' de los cupos · es un máximo') : ''}
+      ${conBloq ? kpi('Cupos disponibles', disp(tot).toLocaleString('es-CL'), '#60a5fa', 'cupos − bloqueados') : ''}
       ${kpi('Citas agendadas', tot.citas.toLocaleString('es-CL'), '', '')}
-      ${kpi('% Uso de la agenda', pct(tot.citas,tot.cupos), colorPct(tot.citas,tot.cupos), 'citas ÷ cupos')}
+      ${kpi('% Uso de la agenda', pct(tot.citas,disp(tot)), colorPct(tot.citas,disp(tot)), conBloq?'citas ÷ cupos disponibles':'citas ÷ cupos')}
       ${kpi('Confirmaron cita', tot.confirmadas.toLocaleString('es-CL'), '', pct(tot.confirmadas,tot.citas)+' de las citas')}
       ${kpi('Atendidos', tot.atendidas.toLocaleString('es-CL'), '#10b981', pct(tot.atendidas,tot.citas)+' de las citas')}
       ${kpi('No atendidos', (tot.citas-tot.atendidas).toLocaleString('es-CL'), '#ef4444', pct(tot.citas-tot.atendidas,tot.citas)+' de las citas')}
-      ${kpi('Atendidos ÷ cupos', pct(tot.atendidas,tot.cupos), colorPct(tot.atendidas,tot.cupos), 'eficiencia real')}
+      ${kpi(conBloq?'Atendidos ÷ disponibles':'Atendidos ÷ cupos', pct(tot.atendidas,disp(tot)), colorPct(tot.atendidas,disp(tot)), 'eficiencia real')}
     </div>
   </div>`;
 
   const th=(t,num)=>`<th style="${num?'text-align:right;':''}">${t}</th>`;
   const td=(t,num,extra)=>`<td${num?' class="num"':''}${extra?' style="'+extra+'"':''}>${t}</td>`;
-  const fila=(g,celdaNombre,estilo)=>`<tr${estilo?' style="'+estilo+'"':''}>${td(celdaNombre)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,g.cupos),1,'color:'+colorPct(g.citas,g.cupos))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`;
+  const fila=(g,celdaNombre,estilo)=>`<tr${estilo?' style="'+estilo+'"':''}>${td(celdaNombre)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${conBloq?td(g.bloqueados||'—',1,'color:#ef4444')+td(disp(g)||'—',1):''}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,disp(g)),1,'color:'+colorPct(g.citas,disp(g)))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`;
   const estiloTotal='font-weight:700;background:rgba(16,185,129,.12);';
   const estiloAgenda='font-weight:600;background:rgba(16,185,129,.05);';
   const nProfs=new Set(filas.map(g=>g.nombre)).size;
@@ -1896,11 +1985,11 @@ function calcularCitas(){
   let arriba=fila({...tot, agenda: fa||'Todas las agendas'}, `TOTAL · ${nProfs} profesional(es)`, estiloTotal);
   if(!fn){
     arriba+=porAgendaTotal.map(g=>fila(g, `Todos (${g.nProfs})`, estiloAgenda)).join('');
-    arriba+=`<tr><td colspan="9" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;padding-top:12px;">Detalle por profesional</td></tr>`;
+    arriba+=`<tr><td colspan="${conBloq?11:9}" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;padding-top:12px;">Detalle por profesional</td></tr>`;
   }
   const tablaHTML=`<div class="stats-table-wrap" style="flex-shrink:0;">
     <table>
-      <thead><tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1)}${th('Citas',1)}${th('Confirmaron',1)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Uso',1)}${th('% Atendidos',1)}</tr></thead>
+      <thead><tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1)}${conBloq?th('🔒 Bloqueados',1)+th('Disponibles',1):''}${th('Citas',1)}${th('Confirmaron',1)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Uso',1)}${th('% Atendidos',1)}</tr></thead>
       <tbody>
         ${arriba}
         ${filas.map(g=>fila(g, escCitas(g.nombre)+`<div style="font-size:10px;color:var(--text3);">${escCitas(g.profesion)}</div>`)).join('')}
@@ -1917,7 +2006,13 @@ function calcularCitas(){
     <tbody>${usuarios.map(([u,n])=>`<tr>${td(escCitas(u))}${td(n,1)}</tr>`).join('')}</tbody></table>
   </div>` : '';
 
-  body.innerHTML=resumenHTML+tablaHTML+usuariosHTML;
+  const motivosHTML=(conBloq && motivos.length) ? `<div class="stats-table-wrap" style="flex-shrink:0;max-width:620px;">
+    <table><thead><tr>${th('🔒 Motivo del bloqueo')}${th('Cupos bloqueados',1)}${th('% de los bloqueados',1)}${th('Tipo de bloqueo')}</tr></thead>
+    <tbody>${motivos.map(m=>`<tr>${td(escCitas(m.motivo))}${td(m.cupos.toLocaleString('es-CL'),1,'color:#ef4444')}${td(pct(m.cupos,tot.bloqueados),1)}${td(Object.entries(m.tipos).map(([t,n])=>`${t==='RECURSO'?'Profesional completo':(t==='DIA'?'Día de la semana':'Agenda')}: ${n}`).join(' · '),0,'font-size:10px;color:var(--text3);')}</tr>`).join('')}</tbody></table>
+  </div>` : '';
+
+  const notaBloqHTML=conBloq ? `<div style="font-size:11px;color:var(--text3);background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.25);border-radius:6px;padding:8px 12px;flex-shrink:0;">🔒 <b>Cupos bloqueados = máximo posible.</b> Vienen de Administración de Bloqueos de SISMAULE (bloqueos de profesional, de agenda y de día; no se usan los de hora). SISMAULE no informa el horario de cada bloqueo, así que se cuenta el día completo: si una reunión duró solo unas horas, los bloqueados reales son menos y el % de uso real es menor. Por eso algunas filas pueden mostrar más citas que cupos disponibles.</div>` : '';
+  body.innerHTML=resumenHTML+notaBloqHTML+tablaHTML+motivosHTML+usuariosHTML;
   body.scrollIntoView({behavior:'smooth', block:'start'});
 }
 
@@ -1925,15 +2020,22 @@ function exportarExcelCitas(){
   const filas=window._citasResumen, det=window._citasFiltradas;
   if(!filas || !filas.length){ alert('Primero calcula con algún filtro.'); return; }
   const pct=(a,b)=>b>0 ? Math.round(a/b*100)/100 : '';
+  const fila=g=>{ const disp=g.cupos-(g.bloqueados||0); return [g.nombre,g.profesion,g.agenda,g.cupos,g.bloqueados||0,disp,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,disp),pct(g.atendidas,g.citas)]; };
   const wb=XLSX.utils.book_new();
   const ws1=XLSX.utils.aoa_to_sheet([
-    ['Profesional','Profesión','Agenda','Cupos','Citas','Confirmaron','Atendidos','No atendidos','% Uso (citas/cupos)','% Atendidos (atendidos/citas)'],
-    ...[window._citasTotal].filter(Boolean).map(t=>['TOTAL','','Todas las agendas',t.cupos,t.citas,t.confirmadas,t.atendidas,t.citas-t.atendidas,pct(t.citas,t.cupos),pct(t.atendidas,t.citas)]),
-    ...(window._citasPorAgenda||[]).map(g=>[`Todos (${g.nProfs})`,'',g.agenda,g.cupos,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,g.cupos),pct(g.atendidas,g.citas)]),
-    ...filas.map(g=>[g.nombre,g.profesion,g.agenda,g.cupos,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,g.cupos),pct(g.atendidas,g.citas)])
+    ['Profesional','Profesión','Agenda','Cupos','Bloqueados','Disponibles','Citas','Confirmaron','Atendidos','No atendidos','% Uso (citas/disponibles)','% Atendidos (atendidos/citas)'],
+    ...[{...window._citasTotal, nombre:'TOTAL', profesion:'', agenda:'Todas las agendas'}].filter(g=>g.cupos!==undefined).map(fila),
+    ...(window._citasPorAgenda||[]).map(g=>fila({...g, nombre:`Todos (${g.nProfs})`, profesion:''})),
+    ...filas.map(fila)
   ]);
-  ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:8},{wch:8},{wch:12},{wch:10},{wch:12},{wch:12},{wch:14}];
+  ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:8},{wch:10},{wch:11},{wch:8},{wch:12},{wch:10},{wch:12},{wch:14},{wch:14}];
   XLSX.utils.book_append_sheet(wb, ws1, 'Resumen');
+  if((window._citasMotivos||[]).length){
+    const wsM=XLSX.utils.aoa_to_sheet([['Motivo del bloqueo','Cupos bloqueados','Profesional completo','Agenda','Día de la semana'],
+      ...window._citasMotivos.map(m=>[m.motivo,m.cupos,m.tipos.RECURSO||0,m.tipos.AGENDA||0,m.tipos.DIA||0])]);
+    wsM['!cols']=[{wch:34},{wch:16},{wch:18},{wch:10},{wch:16}];
+    XLSX.utils.book_append_sheet(wb, wsM, 'Bloqueos por motivo');
+  }
   const ws2=XLSX.utils.aoa_to_sheet([
     ['Fecha','Hora','CESFAM','Profesión','Profesional','Agenda','Tipo','Confirmó cita','Fecha confirma','Usuario confirma','Atendido','Fecha atención','Tipo hora','Edad','Sexo','Previsión'],
     ...det.map(c=>[c.fechaISO.split('-').reverse().join('/'),c.hora,c.cesfam,c.profesion,c.profesional,c.agenda,c.tipo,c.confirmada?'Sí':'No',c.fechaConfirma,c.usuarioConfirma,c.atendido?'Sí':'No',c.fechaAtencion,c.tipoHora,c.edad,c.sexo,c.prevision])
@@ -2169,7 +2271,7 @@ function renderSemana(){
       const hI=String(Math.floor(bl.startMin/60)).padStart(2,'0')+':'+String(bl.startMin%60).padStart(2,'0');
       const hF=String(Math.floor((bl.startMin+bl.durMin)/60)).padStart(2,'0')+':'+String((bl.startMin+bl.durMin)%60).padStart(2,'0');
       // Determinar si está bloqueado usando la fecha exacta del día visible
-      const excelCheck = bloqueosCargados ? esBloqueadoPorExcel(p.nombre, bl.agenda, fechaDia, p.cesfam) : null;
+      const excelCheck = bloqueosCargados ? esBloqueadoPorExcel(p, bl.agenda, fechaDia) : null;
       const esBloq = bloqueosCargados ? excelCheck.bloqueado : (ignorarBloqueadaHTML ? false : bl.bloqueada);
       const causaBloq = bloqueosCargados ? excelCheck.causa : '';
       div.style.background = esBloq ? '#ef444422' : color+'22';
@@ -2193,40 +2295,38 @@ function renderSemana(){
 }
 
 
-// Cuenta ocurrencias bloqueadas de un bloque en un rango de fechas según Excel
-function contarBloqueadosEnRango(nombreProf, agendaNombre, fechaIni, fechaTer, diaNorm, desde, hasta, cesfamProf){
-  if(!bloqueosCargados) return 0;
-  const nombreNorm = normText(nombreProf);
-  const agendaNorm = normText(agendaNombre);
-  const cesfamNorm = cesfamProf ? normText(cesfamProf) : '';
-  const keyExacto = cesfamNorm ? nombreNorm+'|'+cesfamNorm : null;
-  const bls = (keyExacto && bloqueosIdx[keyExacto]) ? bloqueosIdx[keyExacto] : bloqueosIdx[nombreNorm];
-  if(!bls) return 0;
-
+// Recorre las fechas de un bloque de agenda dentro del rango y llama alBloquear(bloqueo, fecha) por cada cupo bloqueado.
+// p = profesional (objeto con codigo, nombre y cesfam). Los feriados no se cuentan (ya no son cupos).
+function recorrerBloqueadosEnRango(p, agendaNombre, fechaIni, fechaTer, diaNorm, desde, hasta, alBloquear){
+  const lista = bloqueosDeProf(p);
+  if(!lista.length) return 0;
   const diasSemana = {LUNES:1,MARTES:2,MIERCOLES:3,JUEVES:4,VIERNES:5,SABADO:6};
   const targetDow = diasSemana[diaNorm];
   if(!targetDow) return 0;
   const limInf = fechaIni > desde ? fechaIni : desde;
   const limSup = fechaTer < hasta ? fechaTer : hasta;
   if(limInf > limSup) return 0;
-
-  function toDateUTC(s){ const [y,m,d]=s.split('-').map(Number); return new Date(Date.UTC(y,m-1,d)); }
-  function toStr(d){ return d.toISOString().slice(0,10); }
-
-  // Pre-filtrar bloqueos relevantes para este profesional/agenda
-  const bloqRelevantes = bls.filter(b => (!b.agenda || b.agenda === agendaNorm));
-
-  let count = 0;
-  const d = toDateUTC(limInf);
+  const agendaN = normBloq(agendaNombre);
+  const relevantes = lista.filter(b => (!b.agendaN || b.agendaN === agendaN) && b.fechaTer >= limInf && b.fechaIni <= limSup);
+  if(!relevantes.length) return 0;
+  const toStr = d => d.toISOString().slice(0,10);
+  const [y,m,dd] = limInf.split('-').map(Number);
+  const d = new Date(Date.UTC(y,m-1,dd));
   while(d.getUTCDay() !== targetDow && toStr(d) <= limSup) d.setUTCDate(d.getUTCDate()+1);
+  let count = 0;
   while(toStr(d) <= limSup){
     const fecha = toStr(d);
-    // Verificar contra bloqueos pre-filtrados (mucho más rápido)
-    const bloqueado = bloqRelevantes.some(b => fecha >= b.fechaIni && fecha <= b.fechaTer);
-    if(bloqueado && !FERIADOS[fecha]) count++; // los feriados ya no se cuentan como cupos
+    if(!FERIADOS[fecha]){
+      const b = bloqueoQueAplica(relevantes, agendaN, fecha);
+      if(b){ count++; if(alBloquear) alBloquear(b, fecha); }
+    }
     d.setUTCDate(d.getUTCDate()+7);
   }
   return count;
+}
+function contarBloqueadosEnRango(p, agendaNombre, fechaIni, fechaTer, diaNorm, desde, hasta){
+  if(!bloqueosCargados) return 0;
+  return recorrerBloqueadosEnRango(p, agendaNombre, fechaIni, fechaTer, diaNorm, desde, hasta, null);
 }
 
 // ═══ ESTADÍSTICAS ═══
@@ -2373,7 +2473,7 @@ function calcularStats(){
       if(!resumen[bl.agenda]) resumen[bl.agenda]={total:0,bloqueados:0,minutosBloq:0};
       resumen[bl.agenda].total += ocurrencias;
       if(bloqueosCargados){
-        const bloq = contarBloqueadosEnRango(p.nombre, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, p.cesfam);
+        const bloq = contarBloqueadosEnRango(p, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, p.cesfam);
         resumen[bl.agenda].bloqueados += bloq;
         resumen[bl.agenda].minutosBloq += bloq * bl.durMin;
       }
@@ -2576,12 +2676,12 @@ function calcularPorAgenda(){
       const occ = fechasEnRango(bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta);
       if(occ===0) return;
       total+=occ;
-      if(bloqueosCargados) bloqueadosExcel += contarBloqueadosEnRango(p.nombre, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, p.cesfam);
+      if(bloqueosCargados) bloqueadosExcel += contarBloqueadosEnRango(p, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, p.cesfam);
     });
     if(total===0) return;
     const fechasUnicas = [...new Set(bloquesAgenda.map(bl=>bl.fechaIni+'|'+bl.fechaTer))]
       .map(s=>{ const[fi,ft]=s.split('|'); return {fi,ft}; });
-    filas.push({nombre:p.nombre, profesion:p.profesion, cesfam:p.cesfam, total, bloqueados:bloqueadosExcel, fechas:fechasUnicas});
+    filas.push({nombre:p.nombre, codigo:p.codigo, profesion:p.profesion, cesfam:p.cesfam, total, bloqueados:bloqueadosExcel, fechas:fechasUnicas});
   });
 
   filas.sort((a,b)=>b.total-a.total);
@@ -2604,7 +2704,7 @@ function calcularPorAgenda(){
       const occ=fechasEnRango(bl.fechaIni,bl.fechaTer,bl.dia,desde,hasta);
       mins+=occ*bl.durMin;
       if(bloqueosCargados){
-        const bloq=contarBloqueadosEnRango(f.nombre,bl.agenda,bl.fechaIni,bl.fechaTer,bl.dia,desde,hasta,f.cesfam);
+        const bloq=contarBloqueadosEnRango(f,bl.agenda,bl.fechaIni,bl.fechaTer,bl.dia,desde,hasta,f.cesfam);
         minsBloq+=bloq*bl.durMin;
       }
     });
@@ -2734,7 +2834,7 @@ function calcularPorProfesional(){
       porAgenda[bl.agenda].cupos+=occ;
       porAgenda[bl.agenda].minutos+=occ*bl.durMin;
       if(bloqueosCargados){
-        const bloq=contarBloqueadosEnRango(p.nombre,bl.agenda,bl.fechaIni,bl.fechaTer,bl.dia,desde,hasta,p.cesfam);
+        const bloq=contarBloqueadosEnRango(p,bl.agenda,bl.fechaIni,bl.fechaTer,bl.dia,desde,hasta,p.cesfam);
         porAgenda[bl.agenda].bloqueados+=bloq;
         porAgenda[bl.agenda].minutosBloq+=bloq*bl.durMin;
       }
@@ -2949,7 +3049,7 @@ function exportarCompleto(){
   // serializar bloqueos filtrados por CESFAM si corresponde
   const bloquesFilt = (bloqueosCargados && bloqueos.length > 0)
     ? (cesfamFilt
-        ? bloqueos.filter(b => b.cesfam === normText(cesfamFilt))
+        ? bloqueos.filter(b => normBloq(b.cesfam) === normBloq(cesfamFilt))
         : bloqueos)
     : [];
 
@@ -3080,16 +3180,7 @@ function exportarCompleto(){
       if(window._bloqueosPrecargados && window._bloqueosPrecargados.length > 0){
         bloqueos = window._bloqueosPrecargados;
         bloqueosCargados = true;
-        bloqueosIdx = {};
-        bloqueos.forEach(b => {
-          const key = b.cesfam ? b.recurso+'|'+b.cesfam : b.recurso;
-          if(!bloqueosIdx[key]) bloqueosIdx[key] = [];
-          bloqueosIdx[key].push(b);
-          if(b.cesfam){
-            if(!bloqueosIdx[b.recurso]) bloqueosIdx[b.recurso] = [];
-            bloqueosIdx[b.recurso].push(b);
-          }
-        });
+        indexarBloqueos();
       }
       // Restaurar producción (descomprimir el banco de textos; si viene en archivos aparte, los busca por fetch)
       cargarProduccionComprimida(function(datosProduccionComprimida){
@@ -3158,6 +3249,7 @@ function exportarCompleto(){
 document.getElementById('file-input').addEventListener('change',e=>{cargarArchivos(e.target.files);e.target.value='';});
 document.getElementById('file-input-produccion').addEventListener('change',e=>{cargarArchivosProduccion(e.target.files);e.target.value='';});
 document.getElementById('file-input-citas').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';cargarArchivosCitas(f);});
+document.getElementById('file-input-bloqueos').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';cargarArchivosBloqueos(f);});
 const dropArea=document.getElementById('drop-area');
 dropArea.addEventListener('dragover',e=>{e.preventDefault();dropArea.classList.add('drag-over');});
 dropArea.addEventListener('dragleave',()=>dropArea.classList.remove('drag-over'));
