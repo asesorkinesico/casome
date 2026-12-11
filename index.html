@@ -435,7 +435,6 @@
       <div class="filter-sep"></div>
       <div class="filter-group"><label>Confirma cita</label><select id="citas-confirma"><option value="">Todas</option><option value="S">Sí</option><option value="N">No</option></select></div>
       <div class="filter-group"><label>Atendido</label><select id="citas-atendido"><option value="">Todos</option><option value="S">Sí</option><option value="N">No</option></select></div>
-      <div class="filter-group"><label>Tipo</label><select id="citas-tipo"><option value="">Todos</option></select></div>
       <button class="btn-stat" onclick="calcularCitas()">Calcular</button>
       <button class="btn-export" onclick="exportarExcelCitas()">⬇ Excel</button>
     </div>
@@ -1785,14 +1784,13 @@ function poblarFiltrosCitas(){
   const fn=document.getElementById('citas-profesional').value;
   const b3=b2.filter(c=>!fn||c.profesional===fn);
   opcionesSelectCitas('citas-agenda', ordenar(b3.map(c=>c.agenda)), 'Todas');
-  opcionesSelectCitas('citas-tipo', ordenar(citas.map(c=>c.tipo)), 'Todos');
 }
 
 function calcularCitas(){
   const val=id=>document.getElementById(id).value;
   const fc=val('citas-cesfam'), fp=val('citas-profesion'), fn=val('citas-profesional'), fa=val('citas-agenda');
   const desde=val('citas-desde'), hasta=val('citas-hasta');
-  const fConfirma=val('citas-confirma'), fAtendido=val('citas-atendido'), fTipo=val('citas-tipo');
+  const fConfirma=val('citas-confirma'), fAtendido=val('citas-atendido');
   const body=document.getElementById('citas-body');
   if(!desde || !hasta || desde>hasta){
     body.innerHTML='<div class="stats-empty">Elige un rango de fechas válido (Desde y Hasta).</div>';
@@ -1803,7 +1801,7 @@ function calcularCitas(){
   // Citas del rango (sin los filtros Confirma/Atendido: sirven para emparejar profesionales)
   const delRango=citas.filter(c=>(!fc||c.cesfam===fc) && (!fp||c.profesion===fp) && (!fn||c.profesional===fn)
     && c.fechaISO>=desde && c.fechaISO<=hasta);
-  const filtradas=delRango.filter(c=>(!fa||c.agenda===fa) && (!fTipo||c.tipo===fTipo)
+  const filtradas=delRango.filter(c=>(!fa||c.agenda===fa)
     && (!fConfirma || c.confirmada===(fConfirma==='S'))
     && (!fAtendido || c.atendido===(fAtendido==='S')));
 
@@ -1855,7 +1853,16 @@ function calcularCitas(){
 
   const filas=[...grupos.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es') || b.cupos-a.cupos);
   const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,cuposBloq:0,citas:0,confirmadas:0,atendidas:0});
-  window._citasResumen=filas; window._citasFiltradas=filtradas; window._citasRango={desde,hasta};
+  // Total de cada agenda sumando a todos los profesionales del filtro
+  const porAgendaMap=new Map();
+  filas.forEach(g=>{
+    const k=normAgendaCitas(g.agenda);
+    let t=porAgendaMap.get(k);
+    if(!t){ t={agenda:g.agenda, cupos:0, cuposBloq:0, citas:0, confirmadas:0, atendidas:0, nProfs:0}; porAgendaMap.set(k,t); }
+    t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; t.nProfs++;
+  });
+  const porAgendaTotal=[...porAgendaMap.values()].sort((a,b)=>b.cupos-a.cupos || b.citas-a.citas);
+  window._citasResumen=filas; window._citasPorAgenda=fn?[]:porAgendaTotal; window._citasTotal=tot; window._citasFiltradas=filtradas; window._citasRango={desde,hasta};
 
   if(!filas.length){
     body.innerHTML='<div class="stats-empty">No hay cupos ni citas con esos filtros.</div>';
@@ -1863,7 +1870,7 @@ function calcularCitas(){
   }
   const pct=(a,b)=>b>0 ? Math.round(a/b*100)+'%' : '—';
   const colorPct=(a,b)=>{ if(!b) return 'var(--text)'; const r=a/b; return r>=0.9?'#10b981':(r>=0.7?'#f59e0b':'#ef4444'); };
-  const filtrosTxt=[fConfirma?`Confirma cita = ${fConfirma==='S'?'Sí':'No'}`:'', fAtendido?`Atendido = ${fAtendido==='S'?'Sí':'No'}`:'', fTipo?`Tipo = ${fTipo}`:''].filter(Boolean).join(' · ');
+  const filtrosTxt=[fConfirma?`Confirma cita = ${fConfirma==='S'?'Sí':'No'}`:'', fAtendido?`Atendido = ${fAtendido==='S'?'Sí':'No'}`:''].filter(Boolean).join(' · ');
   const kpi=(titulo,valor,color,nota)=>`<div style="min-width:120px;"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;">${titulo}</div><div style="font-size:22px;font-weight:700;${color?'color:'+color+';':''}">${valor}</div>${nota?`<div style="font-size:10px;color:var(--text3);">${nota}</div>`:''}</div>`;
 
   const resumenHTML=`<div style="background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.35);border-radius:8px;padding:10px 14px;flex-shrink:0;">
@@ -1881,12 +1888,22 @@ function calcularCitas(){
 
   const th=(t,num)=>`<th style="${num?'text-align:right;':''}">${t}</th>`;
   const td=(t,num,extra)=>`<td${num?' class="num"':''}${extra?' style="'+extra+'"':''}>${t}</td>`;
+  const fila=(g,celdaNombre,estilo)=>`<tr${estilo?' style="'+estilo+'"':''}>${td(celdaNombre)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,g.cupos),1,'color:'+colorPct(g.citas,g.cupos))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`;
+  const estiloTotal='font-weight:700;background:rgba(16,185,129,.12);';
+  const estiloAgenda='font-weight:600;background:rgba(16,185,129,.05);';
+  const nProfs=new Set(filas.map(g=>g.nombre)).size;
+  // Arriba: el total general y, si no se eligió un profesional, el total de cada agenda sumando a todos
+  let arriba=fila({...tot, agenda: fa||'Todas las agendas'}, `TOTAL · ${nProfs} profesional(es)`, estiloTotal);
+  if(!fn){
+    arriba+=porAgendaTotal.map(g=>fila(g, `Todos (${g.nProfs})`, estiloAgenda)).join('');
+    arriba+=`<tr><td colspan="9" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;padding-top:12px;">Detalle por profesional</td></tr>`;
+  }
   const tablaHTML=`<div class="stats-table-wrap" style="flex-shrink:0;">
     <table>
       <thead><tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1)}${th('Citas',1)}${th('Confirmaron',1)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Uso',1)}${th('% Atendidos',1)}</tr></thead>
       <tbody>
-        ${filas.map(g=>`<tr>${td(escCitas(g.nombre)+`<div style="font-size:10px;color:var(--text3);">${escCitas(g.profesion)}</div>`)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,g.cupos),1,'color:'+colorPct(g.citas,g.cupos))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`).join('')}
-        <tr style="font-weight:700;">${td('TOTAL')}${td('')}${td(tot.cupos,1)}${td(tot.citas,1)}${td(tot.confirmadas,1)}${td(tot.atendidas,1)}${td(tot.citas-tot.atendidas,1)}${td(pct(tot.citas,tot.cupos),1)}${td(pct(tot.atendidas,tot.citas),1)}</tr>
+        ${arriba}
+        ${filas.map(g=>fila(g, escCitas(g.nombre)+`<div style="font-size:10px;color:var(--text3);">${escCitas(g.profesion)}</div>`)).join('')}
       </tbody>
     </table>
   </div>`;
@@ -1911,6 +1928,8 @@ function exportarExcelCitas(){
   const wb=XLSX.utils.book_new();
   const ws1=XLSX.utils.aoa_to_sheet([
     ['Profesional','Profesión','Agenda','Cupos','Citas','Confirmaron','Atendidos','No atendidos','% Uso (citas/cupos)','% Atendidos (atendidos/citas)'],
+    ...[window._citasTotal].filter(Boolean).map(t=>['TOTAL','','Todas las agendas',t.cupos,t.citas,t.confirmadas,t.atendidas,t.citas-t.atendidas,pct(t.citas,t.cupos),pct(t.atendidas,t.citas)]),
+    ...(window._citasPorAgenda||[]).map(g=>[`Todos (${g.nProfs})`,'',g.agenda,g.cupos,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,g.cupos),pct(g.atendidas,g.citas)]),
     ...filas.map(g=>[g.nombre,g.profesion,g.agenda,g.cupos,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,g.cupos),pct(g.atendidas,g.citas)])
   ]);
   ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:8},{wch:8},{wch:12},{wch:10},{wch:12},{wch:12},{wch:14}];
@@ -2114,7 +2133,14 @@ function renderSemana(){
   const hh=document.createElement('div');hh.className='grid-header';hh.textContent='';grid.appendChild(hh);
   fechas.forEach((f,i)=>{
     const h=document.createElement('div');h.className='grid-header day-header';
-    h.textContent=DIAS_ES[i]+' '+fmt(f);grid.appendChild(h);
+    const feriado=FERIADOS[dateStr(f)];
+    h.textContent=DIAS_ES[i]+' '+fmt(f);
+    if(feriado){
+      h.innerHTML=`${DIAS_ES[i]} ${fmt(f)}<div style="font-size:9px;color:#f59e0b;font-weight:700;line-height:1.1;white-space:normal;">🎉 FERIADO · ${feriado}</div>`;
+      h.style.background='rgba(245,158,11,.15)';
+      h.title='Feriado: '+feriado+' (sus horas no se cuentan como cupos)';
+    }
+    grid.appendChild(h);
   });
   const horaCol=document.createElement('div');horaCol.className='hour-col';
   horaCol.style.cssText=`height:${totalPx}px;position:relative;`;
@@ -2128,6 +2154,8 @@ function renderSemana(){
   DIAS_NORM.forEach((dia, diaIdx)=>{
     const fechaDia = dateStr(fechas[diaIdx]);
     const col=document.createElement('div');col.className='day-col';col.style.cssText=`height:${totalPx}px;`;
+    const feriadoDia=FERIADOS[fechaDia];
+    if(feriadoDia) col.style.background='repeating-linear-gradient(45deg,rgba(245,158,11,.10) 0 8px,transparent 8px 16px)';
     for(let m=horaIni;m<=horaFin;m+=60){
       const tick=document.createElement('div');tick.className='hour-tick';tick.style.top=((m-horaIni)/10*PX10)+'px';col.appendChild(tick);
     }
@@ -2148,7 +2176,8 @@ function renderSemana(){
       div.style.borderLeftColor = esBloq ? '#ef4444' : color;
       div.style.color = esBloq ? '#ef4444' : color;
       div.innerHTML=`<div class="block-name">${esBloq?'🔒 ':''}${bl.agenda}</div><div class="block-time">${hI}–${hF}</div>`;
-      div.title=`${esBloq?'🔒 BLOQUEADO'+(causaBloq?' — '+causaBloq:'')+'\n':''}${bl.agenda}\n${hI} – ${hF}\n${bl.durMin} min`;
+      div.title=`${feriadoDia?'🎉 FERIADO — '+feriadoDia+' (no se cuenta como cupo)\n':''}${esBloq?'🔒 BLOQUEADO'+(causaBloq?' — '+causaBloq:'')+'\n':''}${bl.agenda}\n${hI} – ${hF}\n${bl.durMin} min`;
+      if(feriadoDia){ div.style.opacity='.35'; div.style.textDecoration='line-through'; }
       col.appendChild(div);
     });
     grid.appendChild(col);
@@ -2194,7 +2223,7 @@ function contarBloqueadosEnRango(nombreProf, agendaNombre, fechaIni, fechaTer, d
     const fecha = toStr(d);
     // Verificar contra bloqueos pre-filtrados (mucho más rápido)
     const bloqueado = bloqRelevantes.some(b => fecha >= b.fechaIni && fecha <= b.fechaTer);
-    if(bloqueado) count++;
+    if(bloqueado && !FERIADOS[fecha]) count++; // los feriados ya no se cuentan como cupos
     d.setUTCDate(d.getUTCDate()+7);
   }
   return count;
@@ -2271,6 +2300,23 @@ function poblarSelectsStats(){
 }
 
 // Genera todas las fechas entre fi y ft para un día de semana específico
+// Feriados nacionales de Chile (fuente: feriados.cl, revisado con feriadoschilenos.cl). Sin los regionales
+// (Arica, Chillán) ni el 31/12 bancario. Esos días no se cuentan como cupos y se marcan en la Agenda.
+// Para un año nuevo, agrega aquí sus feriados.
+const FERIADOS = {
+  '2026-01-01':'Año Nuevo','2026-04-03':'Viernes Santo','2026-04-04':'Sábado Santo','2026-05-01':'Día del Trabajo',
+  '2026-05-21':'Glorias Navales','2026-06-21':'Pueblos Indígenas','2026-06-29':'San Pedro y San Pablo',
+  '2026-07-16':'Virgen del Carmen','2026-08-15':'Asunción de la Virgen','2026-09-18':'Independencia Nacional',
+  '2026-09-19':'Glorias del Ejército','2026-10-12':'Encuentro de Dos Mundos','2026-10-31':'Iglesias Evangélicas',
+  '2026-11-01':'Todos los Santos','2026-12-08':'Inmaculada Concepción','2026-12-25':'Navidad',
+  '2027-01-01':'Año Nuevo','2027-03-26':'Viernes Santo','2027-03-27':'Sábado Santo','2027-05-01':'Día del Trabajo',
+  '2027-05-21':'Glorias Navales','2027-06-21':'Pueblos Indígenas','2027-06-28':'San Pedro y San Pablo',
+  '2027-07-16':'Virgen del Carmen','2027-08-15':'Asunción de la Virgen','2027-09-17':'Feriado adicional Fiestas Patrias',
+  '2027-09-18':'Independencia Nacional','2027-09-19':'Glorias del Ejército','2027-10-11':'Encuentro de Dos Mundos',
+  '2027-10-31':'Iglesias Evangélicas','2027-11-01':'Todos los Santos','2027-12-08':'Inmaculada Concepción','2027-12-25':'Navidad',
+};
+
+// Cuántas veces cae un bloque semanal (día de la semana) entre dos fechas, SIN contar los feriados.
 function fechasEnRango(fi, ft, diaNorm, desde, hasta) {
   const diasSemana = {LUNES:1,MARTES:2,MIERCOLES:3,JUEVES:4,VIERNES:5,SABADO:6};
   const targetDow = diasSemana[diaNorm];
@@ -2298,7 +2344,7 @@ function fechasEnRango(fi, ft, diaNorm, desde, hasta) {
   const d = new Date(start);
   // avanzar al primer día correcto
   while(d.getUTCDay() !== targetDow && toStr(d) <= limSup) d.setUTCDate(d.getUTCDate()+1);
-  while(toStr(d) <= limSup){ count++; d.setUTCDate(d.getUTCDate()+7); }
+  while(toStr(d) <= limSup){ if(!FERIADOS[toStr(d)]) count++; d.setUTCDate(d.getUTCDate()+7); }
   return count;
 }
 
