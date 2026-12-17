@@ -2219,6 +2219,9 @@ function actualizarSelectorMes(p, lunes){
   (p&&p.bloques||[]).forEach(bl=>{ if(!ini||bl.fechaIni<ini) ini=bl.fechaIni; if(!fin||bl.fechaTer>fin) fin=bl.fechaTer; });
   const hoyStr=dateStr(new Date());
   if(!ini){ ini=hoyStr; fin=hoyStr; }
+  if(ini<FECHA_INICIO_CASOME) ini=FECHA_INICIO_CASOME;
+  if(fin>FECHA_FIN_CASOME) fin=FECHA_FIN_CASOME;
+  if(fin<ini) fin=ini;
   const clave=ini.slice(0,7)+'|'+fin.slice(0,7);
   if(sel.dataset.rango!==clave){
     sel.dataset.rango=clave;
@@ -2240,8 +2243,29 @@ function getLunes(offset){
 function dateStr(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function fmt(d){return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');}
 
+// CASOME parte en enero 2026 (decisión de Fabián): las flechas no dejan ir a semanas antes de eso
+// ni después de la última fecha de agenda cargada (como máximo FECHA_FIN_CASOME = fin del rango descargado;
+// hay agendas creadas en SISMAULE hasta 2029). Al descargar un año nuevo, mover FECHA_FIN_CASOME.
+const FECHA_INICIO_CASOME='2026-01-01', FECHA_FIN_CASOME='2027-12-31';
+let _rangoAgendas={n:-1};
+function rangoAgendas(){
+  if(_rangoAgendas.n!==profesionales.length){
+    let fin=FECHA_INICIO_CASOME;
+    for(const p of profesionales) for(const b of p.bloques) if(b.fechaTer>fin) fin=b.fechaTer;
+    if(fin>FECHA_FIN_CASOME) fin=FECHA_FIN_CASOME;
+    _rangoAgendas={n:profesionales.length, ini:FECHA_INICIO_CASOME, fin};
+  }
+  return _rangoAgendas;
+}
+const fechaDeISO=s=>{ const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d); };
 function renderSemana(){
   const p=profesionales[selIdx];
+  const rg=rangoAgendas(), offMin=offsetDeFecha(fechaDeISO(rg.ini)), offMax=offsetDeFecha(fechaDeISO(rg.fin));
+  if(semanaOffset<offMin) semanaOffset=offMin;
+  if(semanaOffset>offMax) semanaOffset=offMax;
+  const bPrev=document.getElementById('btn-prev'), bNext=document.getElementById('btn-next');
+  if(bPrev){ bPrev.disabled=semanaOffset<=offMin; bPrev.style.opacity=bPrev.disabled?'.35':''; }
+  if(bNext){ bNext.disabled=semanaOffset>=offMax; bNext.style.opacity=bNext.disabled?'.35':''; }
   const lunes=getLunes(semanaOffset);
   const fechas=Array.from({length:6},(_,i)=>{const d=new Date(lunes);d.setDate(lunes.getDate()+i);return d;});
   document.getElementById('week-label').textContent=fmt(fechas[0])+' – '+fmt(fechas[5])+'/'+fechas[5].getFullYear();
