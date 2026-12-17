@@ -229,6 +229,7 @@
   <div class="tab" id="tab-stats" onclick="switchTab('stats')">📊 Estadísticas</div>
   <div class="tab" id="tab-citas" onclick="switchTab('citas')">🗓 Citas vs Agenda</div>
 </div>
+<div id="aviso-carga" style="display:none;padding:5px 16px;font-size:11px;color:#b45309;background:rgba(245,158,11,.10);border-bottom:1px solid rgba(245,158,11,.35);"></div>
 
 <!-- FILTROS AGENDA -->
 <div id="filters">
@@ -467,14 +468,18 @@ function pf(s) {
 function toMin(hhmm) { const s=String(hhmm).padStart(4,'0'); return parseInt(s.slice(0,2))*60+parseInt(s.slice(2,4)); }
 function esHHMM(s) { return /^\d{3,4}$/.test(s.trim()); }
 
-function parsearHTML(html, filename) {
+// Código, nombre, profesión y CESFAM salen del nombre del archivo de cada agenda
+function datosDeArchivoAgenda(filename){
   const base=filename.replace(/\.html?$/i,''), parts=base.split('-');
   const codigo=parts[0]||'?';
   const apellido=(parts[1]||'').replace(/_/g,' ');
   const nombre=(parts[2]||'').replace(/_/g,' ');
   const profesion=parts.slice(3,parts.length-1).join(' ').replace(/_/g,' ')||'?';
   const cesfam=(parts[parts.length-1]||'?').replace(/_/g,' ');
-  const nombreCompleto=(apellido+' '+nombre).trim();
+  return {codigo, nombreCompleto:(apellido+' '+nombre).trim(), profesion, cesfam};
+}
+function parsearHTML(html, filename) {
+  const {codigo, nombreCompleto, profesion, cesfam}=datosDeArchivoAgenda(filename);
   const doc=new DOMParser().parseFromString(html,'text/html');
   const toks=Array.from(doc.querySelectorAll('font[size="1"]')).map(f=>({
     t:f.textContent.replace(/\u00a0/g,' ').trim(),
@@ -666,20 +671,49 @@ function cargarPaqueteAgendas(file){
   });
 }
 
-function cargarArchivos(files){
+// Agendas livianas (datos/agendas/*.json.gz, de preparar_datos_publicar.py): las filas de cada agenda
+// ya vienen leídas, así que no hay que abrir la página HTML de SISMAULE (era lo más lento al abrir CASOME).
+// {v:1, tipo:'agendas', pool:[agendas], p:[[archivo, [[agenda, bloqueada, fechaIni, fechaTer, día 0-5, minuto, intervalo, cupos]]]]}
+// Arma los mismos bloques que parsearHTML() (uno por cupo): si cambias uno, cambia el otro.
+async function cargarAgendasLivianas(file){
+  let stream=file.stream();
+  if(/\.gz$/i.test(file.name)) stream=stream.pipeThrough(new DecompressionStream('gzip'));
+  const d=JSON.parse(await new Response(stream).text());
+  if(d.v!==1 || d.tipo!=='agendas' || !Array.isArray(d.p)) throw new Error('formato de agendas desconocido');
+  const pool=d.pool.map(internar);
+  for(const [archivo, filas] of d.p){
+    const {codigo, nombreCompleto, profesion, cesfam}=datosDeArchivoAgenda(archivo);
+    const bloques=[];
+    for(const [a, bloq, fi, ft, dia, min, interv, cupos] of filas){
+      for(let c=0;c<cupos;c++) bloques.push({agenda:pool[a], bloqueada:!!bloq, fechaIni:fi, fechaTer:ft, dia:DIAS_NORM[dia], startMin:min+c*interv, durMin:interv});
+    }
+    const prof={codigo, nombre:nombreCompleto, profesion, cesfam, bloques, filename:archivo};
+    const existe=profesionales.findIndex(p=>p.filename===archivo);
+    if(existe>=0) profesionales[existe]=prof; else profesionales.push(prof);
+  }
+}
+
+function cargarArchivos(files, alTerminar){
   let pendientes=files.length; if(!pendientes)return;
   document.getElementById('prof-count').textContent='Cargando...';
+  const fin=()=>{ actualizarUI(); if(alTerminar) alTerminar(); };
   Array.from(files).forEach(file=>{
+    if(/\.json(\.gz)?$/i.test(file.name)){
+      cargarAgendasLivianas(file)
+        .catch(err=>{console.error(file.name,err);alert('No se pudo leer el archivo '+file.name);})
+        .finally(()=>{if(--pendientes===0)fin();});
+      return;
+    }
     if(/\.jsonl(\.gz)?$/i.test(file.name)){
       cargarPaqueteAgendas(file)
         .catch(err=>{console.error(file.name,err);alert('No se pudo leer el archivo '+file.name);})
-        .finally(()=>{if(--pendientes===0)actualizarUI();});
+        .finally(()=>{if(--pendientes===0)fin();});
       return;
     }
     const reader=new FileReader();
     reader.onload=e=>{
       try{agregarProfesional(e.target.result,file.name);}catch(err){console.error(file.name,err);}
-      if(--pendientes===0)actualizarUI();
+      if(--pendientes===0)fin();
     };
     reader.readAsText(file,'windows-1252');
   });
@@ -870,14 +904,33 @@ async function cargarDatosPublicados(){
   document.getElementById('prof-count').textContent='Descargando agendas...';
   try{
     // (la producción REM ya no se usa: el módulo Producción se eliminó en dic 2026)
-    const [agendas,citasArch,bloqueosArch]=await Promise.all([
-      Promise.all((indice.agendas||[]).map(bajar)),
-      Promise.all((indice.citas||[]).map(bajar)),
-      Promise.all((indice.bloqueos||[]).map(bajar)),
-    ]);
+    // Por etapas: primero las agendas (Agenda y Estadísticas quedan listas), después citas y bloqueos.
+    // Los bloqueos van al final porque la regla de "bloqueo de algunas horas" necesita las citas.
+    const pCitas=Promise.all((indice.citas||[]).map(bajar));
+    const pBloqueos=Promise.all((indice.bloqueos||[]).map(bajar));
+    pCitas.catch(()=>{}); pBloqueos.catch(()=>{});
+    const agendas=await Promise.all((indice.agendas||[]).map(bajar));
+    const hayMas=(indice.citas||[]).length+(indice.bloqueos||[]).length>0;
+    const aviso=document.getElementById('aviso-carga');
+    const zonaCitas=document.querySelector('#citas-upload-zone div:nth-child(2)');
+    const avisar=t=>{ aviso.textContent='⏳ '+t; aviso.style.display=''; if(zonaCitas) zonaCitas.textContent=t; };
+    // Si alguien calcula Estadísticas antes de que lleguen los bloqueos, se recalculan solas al final
+    const recalcular=new Set();
+    ['calcularStats','calcularPorAgenda','calcularPorProfesional'].forEach(n=>{
+      const f=window[n]; if(typeof f!=='function') return;
+      window[n]=function(...a){ recalcular.add(n); return f.apply(this,a); };
+    });
+    if(hayMas) avisar('Cargando citas y bloqueos... Mientras tanto, la Agenda y las Estadísticas se ven sin descontar los bloqueos.');
+    await new Promise(res=>{ if(agendas.length) cargarArchivos(agendas, res); else res(); });
+    if(!hayMas) return;
+    await cederTurno();
+    const citasArch=await pCitas;
+    if(citasArch.length) await cargarArchivosCitas(citasArch, (i,n)=>avisar(`Cargando citas (${i} de ${n} centros)... Mientras tanto, la Agenda y las Estadísticas se ven sin descontar los bloqueos.`));
+    avisar('Cargando bloqueos...');
+    const bloqueosArch=await pBloqueos;
     if(bloqueosArch.length) await cargarArchivosBloqueos(bloqueosArch);
-    if(agendas.length) cargarArchivos(agendas);
-    if(citasArch.length) cargarArchivosCitas(citasArch);
+    recalcular.forEach(n=>{ try{ window[n](); }catch(e){ console.error(n,e); } });
+    aviso.style.display='none';
   }catch(err){
     console.error('No se pudieron descargar los datos publicados',err);
     document.getElementById('prof-count').textContent='No se pudieron descargar los datos. Recarga la página.';
@@ -1712,9 +1765,11 @@ function escCitas(s){
 function normAgendaCitas(s){ return normAcento(s); }
 function normProfesionCitas(s){ return normAcento(s).replace(/[^A-Z0-9]/g,''); }
 
-async function cargarArchivosCitas(files){
+async function cargarArchivosCitas(files, alAvanzar){
   const fallidos=[];
+  let hechos=0;
   for(const file of Array.from(files)){
+    if(alAvanzar){ alAvanzar(hechos++, files.length); await cederTurno(); }
     if(citasArchivos.has(file.name)) continue;
     try{
       let stream=file.stream();
@@ -2377,8 +2432,6 @@ function poblarSelectsStats(){
     document.getElementById('pa-hasta').value=maxF;
     document.getElementById('pp-desde').value=minF;
     document.getElementById('pp-hasta').value=maxF;
-    document.getElementById('cmp-desde').value=minF;
-    document.getElementById('cmp-hasta').value=maxF;
   }
 }
 

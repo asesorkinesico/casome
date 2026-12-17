@@ -1,18 +1,18 @@
 {
- "generado": "2026-12-17 09:15",
+ "generado": "2026-12-17 09:47",
  "agendas": [
-  "agendas/AGENDAS_ASTABURUAGA_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_BICENTENARIO_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_CARLOS_TRUPP_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_CECOSF_BRILLA_EL_SOL_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_CECOSF_CARLOS_TRUPP_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_CECOSF_NUEVO_HORIZONTE_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_FAUSTINO_GONZALEZ_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_JULIO_CONTARDO_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_LA_FLORIDA_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_LAS_AMERICAS_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_POSTA_MERCEDES_2026-01-01_a_2027-12-31.jsonl.gz",
-  "agendas/AGENDAS_VILLA_MAGISTERIO_2026-01-01_a_2027-12-31.jsonl.gz"
+  "agendas/AGENDAS_ASTABURUAGA_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_BICENTENARIO_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_CARLOS_TRUPP_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_CECOSF_BRILLA_EL_SOL_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_CECOSF_CARLOS_TRUPP_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_CECOSF_NUEVO_HORIZONTE_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_FAUSTINO_GONZALEZ_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_JULIO_CONTARDO_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_LA_FLORIDA_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_LAS_AMERICAS_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_POSTA_MERCEDES_2026-01-01_a_2027-12-31.json.gz",
+  "agendas/AGENDAS_VILLA_MAGISTERIO_2026-01-01_a_2027-12-31.json.gz"
  ],
  "produccion": [],
  "citas": [
