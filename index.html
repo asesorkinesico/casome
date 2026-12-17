@@ -1903,7 +1903,7 @@ function calcularCitas(){
   const grupo=(clavePersona, nombre, profesion, agenda)=>{
     const k=clavePersona+'\u0001'+normAgendaCitas(agenda);
     let g=grupos.get(k);
-    if(!g){ g={nombre, profesion, agenda, cupos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0}; grupos.set(k,g); }
+    if(!g){ g={nombre, profesion, agenda, cupos:0, minutos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0}; grupos.set(k,g); }
     return g;
   };
   const clavePersonaDe=n=>{ const p=profDeNombre.get(n); return p ? 'P:'+p.filename : 'N:'+n; };
@@ -1920,6 +1920,7 @@ function calcularCitas(){
       if(!n) return;
       const g=grupo('P:'+p.filename, nombreDeProf.get(p)||p.nombre, p.profesion, bl.agenda);
       g.cupos+=n;
+      g.minutos+=n*bl.durMin;
       if(bl.bloqueada) g.cuposBloq+=n;
       if(bloqueosCargados) g.bloqueados+=recorrerBloqueadosEnRango(p, bl.agenda, bl.fechaIni, bl.fechaTer, bl.dia, desde, hasta, b=>{
         const k=(b.motivo||'(sin motivo)');
@@ -1935,14 +1936,14 @@ function calcularCitas(){
   });
 
   const filas=[...grupos.values()].sort((a,b)=>a.nombre.localeCompare(b.nombre,'es') || b.cupos-a.cupos);
-  const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,cuposBloq:0,bloqueados:0,citas:0,confirmadas:0,atendidas:0});
+  const tot=filas.reduce((t,g)=>{ t.cupos+=g.cupos; t.minutos+=g.minutos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; return t; },{cupos:0,minutos:0,cuposBloq:0,bloqueados:0,citas:0,confirmadas:0,atendidas:0});
   // Total de cada agenda sumando a todos los profesionales del filtro
   const porAgendaMap=new Map();
   filas.forEach(g=>{
     const k=normAgendaCitas(g.agenda);
     let t=porAgendaMap.get(k);
-    if(!t){ t={agenda:g.agenda, cupos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0, nProfs:0}; porAgendaMap.set(k,t); }
-    t.cupos+=g.cupos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; t.nProfs++;
+    if(!t){ t={agenda:g.agenda, cupos:0, minutos:0, cuposBloq:0, bloqueados:0, citas:0, confirmadas:0, atendidas:0, nProfs:0}; porAgendaMap.set(k,t); }
+    t.cupos+=g.cupos; t.minutos+=g.minutos; t.cuposBloq+=g.cuposBloq; t.bloqueados+=g.bloqueados; t.citas+=g.citas; t.confirmadas+=g.confirmadas; t.atendidas+=g.atendidas; t.nProfs++;
   });
   const porAgendaTotal=[...porAgendaMap.values()].sort((a,b)=>b.cupos-a.cupos || b.citas-a.citas);
   const motivos=[...porMotivo.values()].sort((a,b)=>b.cupos-a.cupos);
@@ -1960,24 +1961,42 @@ function calcularCitas(){
   // Con bloqueos cargados, el % de uso se calcula sobre los cupos disponibles (cupos − bloqueados)
   const conBloq=bloqueosCargados;
   const disp=g=>conBloq ? g.cupos-g.bloqueados : g.cupos;
-  const resumenHTML=`<div style="background:rgba(16,185,129,.08);border:1px solid rgba(16,185,129,.35);border-radius:8px;padding:10px 14px;flex-shrink:0;">
+  const num=n=>n.toLocaleString('es-CL');
+  const horas=min=>{ const h=min/60; return h.toLocaleString('es-CL',{maximumFractionDigits:h<10?1:0}); };
+  // Recuadro en 3 grupos separados (pedido de Fabián: que sea muy obvio qué es cada número)
+  const grupoKPI=(titulo,color,contenido)=>`<div style="flex:1 1 auto;min-width:220px;border:2px solid ${color};border-radius:8px;padding:8px 12px;">
+      <div style="font-size:10px;color:${color};text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin-bottom:6px;">${titulo}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:20px;">${contenido}</div></div>`;
+  const resumenHTML=`<div style="background:rgba(16,185,129,.06);border:1px solid rgba(16,185,129,.35);border-radius:8px;padding:10px 14px;flex-shrink:0;">
     <div style="font-size:9px;color:#34d399;text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin-bottom:8px;">⚖ Eficiencia de la agenda${filtrosTxt?' · '+escCitas(filtrosTxt):''}</div>
-    <div style="display:flex;flex-wrap:wrap;gap:24px;">
-      ${kpi('Cupos de agenda', tot.cupos.toLocaleString('es-CL'), '#60a5fa', tot.cuposBloq ? `incluye ${tot.cuposBloq.toLocaleString('es-CL')} de agendas con la marca "BLOQUEADA" (igual reciben citas)` : '')}
-      ${conBloq ? kpi('Cupos bloqueados', tot.bloqueados.toLocaleString('es-CL'), '#ef4444', pct(tot.bloqueados,tot.cupos)+' de los cupos · estimado') : ''}
-      ${conBloq ? kpi('Cupos disponibles', disp(tot).toLocaleString('es-CL'), '#60a5fa', 'cupos − bloqueados') : ''}
-      ${kpi('Citas agendadas', tot.citas.toLocaleString('es-CL'), '', '')}
-      ${kpi('% Uso de la agenda', pct(tot.citas,disp(tot)), colorPct(tot.citas,disp(tot)), conBloq?'citas ÷ cupos disponibles':'citas ÷ cupos')}
-      ${kpi('Confirmaron cita', tot.confirmadas.toLocaleString('es-CL'), '', pct(tot.confirmadas,tot.citas)+' de las citas')}
-      ${kpi('Atendidos', tot.atendidas.toLocaleString('es-CL'), '#10b981', pct(tot.atendidas,tot.citas)+' de las citas')}
-      ${kpi('No atendidos', (tot.citas-tot.atendidas).toLocaleString('es-CL'), '#ef4444', pct(tot.citas-tot.atendidas,tot.citas)+' de las citas')}
-      ${kpi(conBloq?'Atendidos ÷ disponibles':'Atendidos ÷ cupos', pct(tot.atendidas,disp(tot)), colorPct(tot.atendidas,disp(tot)), 'eficiencia real')}
+    <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:stretch;">
+      ${grupoKPI('① Cupos creados en la agenda','#60a5fa',
+        kpi('Cupos de agenda', num(tot.cupos), '#60a5fa', 'Total de cupos creados, incluyendo todo<br>(también los que después se bloquearon)'+(tot.cuposBloq ? `<br>incluye ${num(tot.cuposBloq)} de agendas con la marca "BLOQUEADA"` : ''))
+        + kpi('Equivalen a', horas(tot.minutos)+' h', '#60a5fa', 'horas cronológicas<br>(horas de reloj, de 60 minutos)'))}
+      ${grupoKPI('② ¿Cuántos de esos cupos se usaron?','#f59e0b',
+        (conBloq ? kpi('🔒 Cupos bloqueados', num(tot.bloqueados), '#ef4444', 'no se podían usar: reuniones,<br>licencias, feriado legal... (estimado)')
+          + kpi('Cupos disponibles', num(disp(tot)), '#60a5fa', 'los que quedaron para atender<br>(① menos los bloqueados)') : '')
+        + kpi('Citas', num(tot.citas), '', `cuántos de los cupos ${conBloq?'disponibles':''}<br>se llenaron con una cita`)
+        + kpi('% Uso de la agenda', pct(tot.citas,disp(tot)), colorPct(tot.citas,disp(tot)), conBloq?'citas ÷ cupos disponibles':'citas ÷ cupos'))}
+      ${grupoKPI('③ ¿Qué pasó con esas citas?','#10b981',
+        kpi('Confirmaron cita', num(tot.confirmadas), '', pct(tot.confirmadas,tot.citas)+' de las citas')
+        + kpi('Atendidos', num(tot.atendidas), '#10b981', pct(tot.atendidas,tot.citas)+' de las citas')
+        + kpi('No atendidos', num(tot.citas-tot.atendidas), '#ef4444', pct(tot.citas-tot.atendidas,tot.citas)+' de las citas')
+        + kpi(conBloq?'Atendidos ÷ disponibles':'Atendidos ÷ cupos', pct(tot.atendidas,disp(tot)), colorPct(tot.atendidas,disp(tot)), 'eficiencia real'))}
     </div>
   </div>`;
 
-  const th=(t,num)=>`<th style="${num?'text-align:right;':''}">${t}</th>`;
+  const th=(t,num,extra)=>`<th style="${num?'text-align:right;':''}${extra||''}">${t}</th>`;
   const td=(t,num,extra)=>`<td${num?' class="num"':''}${extra?' style="'+extra+'"':''}>${t}</td>`;
-  const fila=(g,celdaNombre,estilo)=>`<tr${estilo?' style="'+estilo+'"':''}>${td(celdaNombre)}${td(escCitas(g.agenda),0,'white-space:normal;word-break:break-word;max-width:360px;')}${td(g.cupos||'—',1)}${conBloq?td(g.bloqueados||'—',1,'color:#ef4444')+td(disp(g)||'—',1):''}${td(g.citas,1)}${td(g.confirmadas,1)}${td(g.atendidas,1)}${td(g.citas-g.atendidas,1)}${td(pct(g.citas,disp(g)),1,'color:'+colorPct(g.citas,disp(g)))}${td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))}</tr>`;
+  // Divisor grueso al empezar cada grupo de columnas ① ② ③
+  const DIV='border-left:3px solid var(--text3);';
+  const colsG2=conBloq?4:2, nCols=2+2+colsG2+4;
+  const fila=(g,celdaNombre,estilo)=>`<tr${estilo?' style="'+estilo+'"':''}>${td(celdaNombre,0,'min-width:150px;')}${td(escCitas(g.agenda),0,'white-space:normal;min-width:200px;max-width:360px;')}`
+    +td(g.cupos?num(g.cupos):'—',1,DIV)+td(g.minutos?horas(g.minutos):'—',1)
+    +(conBloq?td(g.bloqueados?num(g.bloqueados):'—',1,DIV+'color:#ef4444')+td(disp(g)?num(disp(g)):'—',1):'')
+    +td(num(g.citas),1,conBloq?'':DIV)+td(pct(g.citas,disp(g)),1,'font-weight:700;color:'+colorPct(g.citas,disp(g)))
+    +td(num(g.confirmadas),1,DIV)+td(num(g.atendidas),1)+td(num(g.citas-g.atendidas),1)+td(pct(g.atendidas,g.citas),1,'color:'+colorPct(g.atendidas,g.citas))
+    +`</tr>`;
   const estiloTotal='font-weight:700;background:rgba(16,185,129,.12);';
   const estiloAgenda='font-weight:600;background:rgba(16,185,129,.05);';
   const nProfs=new Set(filas.map(g=>g.nombre)).size;
@@ -1985,16 +2004,25 @@ function calcularCitas(){
   let arriba=fila({...tot, agenda: fa||'Todas las agendas'}, `TOTAL · ${nProfs} profesional(es)`, estiloTotal);
   if(!fn){
     arriba+=porAgendaTotal.map(g=>fila(g, `Todos (${g.nProfs})`, estiloAgenda)).join('');
-    arriba+=`<tr><td colspan="${conBloq?11:9}" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;padding-top:12px;">Detalle por profesional</td></tr>`;
+    arriba+=`<tr><td colspan="${nCols}" style="font-size:9px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;padding-top:12px;">Detalle por profesional</td></tr>`;
   }
+  const grupoTH=(t,n,color,div)=>`<th colspan="${n}" style="text-align:center;color:${color};font-weight:700;border-bottom:2px solid ${color};${div?DIV:''}">${t}</th>`;
   const tablaHTML=`<div class="stats-table-wrap" style="flex-shrink:0;">
     <table>
-      <thead><tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1)}${conBloq?th('🔒 Bloqueados',1)+th('Disponibles',1):''}${th('Citas',1)}${th('Confirmaron',1)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Uso',1)}${th('% Atendidos',1)}</tr></thead>
+      <thead>
+        <tr><th colspan="2"></th>${grupoTH('① Cupos creados',2,'#60a5fa',1)}${grupoTH('② ¿Cuántos se usaron?',colsG2,'#f59e0b',1)}${grupoTH('③ ¿Qué pasó con las citas?',4,'#10b981',1)}</tr>
+        <tr>${th('Profesional')}${th('Agenda')}${th('Cupos',1,DIV)}${th('Horas',1)}${conBloq?th('🔒 Bloqueados',1,DIV)+th('Disponibles',1):''}${th('Citas',1,conBloq?'':DIV)}${th('% Uso',1)}${th('Confirmaron',1,DIV)}${th('Atendidos',1)}${th('No atendidos',1)}${th('% Atendidos',1)}</tr>
+      </thead>
       <tbody>
         ${arriba}
         ${filas.map(g=>fila(g, escCitas(g.nombre)+`<div style="font-size:10px;color:var(--text3);">${escCitas(g.profesion)}</div>`)).join('')}
       </tbody>
     </table>
+  </div>
+  <div style="font-size:11px;color:var(--text3);flex-shrink:0;margin-top:-4px;">
+    <b>①</b> Cupos = total de cupos creados en la agenda, incluyendo todo (también los bloqueados). Horas = a cuántas horas de reloj (60 min) equivalen esos cupos.
+    ${conBloq?'<b>②</b> Disponibles = cupos − bloqueados. Citas = cuántos de esos cupos disponibles se llenaron con una cita. % Uso = citas ÷ disponibles.':'<b>②</b> Citas = cuántos cupos se llenaron con una cita. % Uso = citas ÷ cupos.'}
+    <b>③</b> Qué pasó con las citas: si el paciente confirmó y si fue atendido.
   </div>`;
 
   // Quién confirmó las citas (funcionarios del SOME / recepción)
@@ -2020,15 +2048,15 @@ function exportarExcelCitas(){
   const filas=window._citasResumen, det=window._citasFiltradas;
   if(!filas || !filas.length){ alert('Primero calcula con algún filtro.'); return; }
   const pct=(a,b)=>b>0 ? Math.round(a/b*100)/100 : '';
-  const fila=g=>{ const disp=g.cupos-(g.bloqueados||0); return [g.nombre,g.profesion,g.agenda,g.cupos,g.bloqueados||0,disp,g.citas,g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.citas,disp),pct(g.atendidas,g.citas)]; };
+  const fila=g=>{ const disp=g.cupos-(g.bloqueados||0); return [g.nombre,g.profesion,g.agenda,g.cupos,Math.round((g.minutos||0)/6)/10,g.bloqueados||0,disp,g.citas,pct(g.citas,disp),g.confirmadas,g.atendidas,g.citas-g.atendidas,pct(g.atendidas,g.citas)]; };
   const wb=XLSX.utils.book_new();
   const ws1=XLSX.utils.aoa_to_sheet([
-    ['Profesional','Profesión','Agenda','Cupos','Bloqueados','Disponibles','Citas','Confirmaron','Atendidos','No atendidos','% Uso (citas/disponibles)','% Atendidos (atendidos/citas)'],
+    ['Profesional','Profesión','Agenda','Cupos creados (todos)','Horas cronológicas','Bloqueados','Disponibles','Citas','% Uso (citas/disponibles)','Confirmaron','Atendidos','No atendidos','% Atendidos (atendidos/citas)'],
     ...[{...window._citasTotal, nombre:'TOTAL', profesion:'', agenda:'Todas las agendas'}].filter(g=>g.cupos!==undefined).map(fila),
     ...(window._citasPorAgenda||[]).map(g=>fila({...g, nombre:`Todos (${g.nProfs})`, profesion:''})),
     ...filas.map(fila)
   ]);
-  ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:8},{wch:10},{wch:11},{wch:8},{wch:12},{wch:10},{wch:12},{wch:14},{wch:14}];
+  ws1['!cols']=[{wch:34},{wch:22},{wch:50},{wch:12},{wch:10},{wch:10},{wch:11},{wch:8},{wch:14},{wch:12},{wch:10},{wch:12},{wch:14}];
   XLSX.utils.book_append_sheet(wb, ws1, 'Resumen');
   if((window._citasMotivos||[]).length){
     const wsM=XLSX.utils.aoa_to_sheet([['Motivo del bloqueo','Cupos bloqueados','Profesional completo','Agenda','Día de la semana'],
