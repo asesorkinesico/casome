@@ -187,8 +187,6 @@
     <button id="btn-exportar-completo" onclick="abrirModalExportar()" style="display:none;padding:4px 10px;background:linear-gradient(135deg,#1d4ed8,#2563eb);color:#fff;border:1px solid #3b82f6;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;font-family:inherit;">⬇ Exportar</button>
     <label style="padding:4px 10px;background:var(--accent);color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input">＋ Archivos</label>
     <input type="file" id="file-input" accept=".html,.gz,.jsonl" multiple>
-    <label style="padding:4px 10px;background:#7c3aed;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-produccion" title="Cargar archivos de producción REM descargados de SISMAULE">📈 Producción</label>
-    <input type="file" id="file-input-produccion" accept=".xls,.html,.gz,.jsonl" multiple style="display:none">
     <label style="padding:4px 10px;background:#0f766e;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-citas" title="Cargar archivos de citas (CITAS_*.json.gz) del reporte Atenciones Diarias de SISMAULE">🗓 Citas</label>
     <input type="file" id="file-input-citas" accept=".gz,.json" multiple style="display:none">
     <label style="padding:4px 10px;background:#b91c1c;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-bloqueos" title="Cargar archivos de bloqueos (BLOQUEOS_*.json.gz) de Administración de Bloqueos de SISMAULE">🔒 Bloqueos</label>
@@ -229,7 +227,6 @@
 <div class="tabs" id="tabs">
   <div class="tab active" id="tab-agenda" onclick="switchTab('agenda')">📅 Agenda</div>
   <div class="tab" id="tab-stats" onclick="switchTab('stats')">📊 Estadísticas</div>
-  <div class="tab" id="tab-produccion" onclick="switchTab('produccion')">📈 Producción</div>
   <div class="tab" id="tab-citas" onclick="switchTab('citas')">🗓 Citas vs Agenda</div>
 </div>
 
@@ -340,84 +337,7 @@
 </div>
 
 <!-- PANEL PRODUCCIÓN -->
-<div id="panel-produccion" style="display:none;flex:1;flex-direction:column;overflow:hidden;padding:0;">
-  <div id="produccion-upload-zone" style="padding:40px 20px;text-align:center;">
-    <div style="font-size:32px;margin-bottom:10px;">📈</div>
-    <div style="font-size:14px;color:var(--text2);margin-bottom:6px;">Sube los archivos de producción REM descargados con el script (archivo único .jsonl.gz, o los .xls antiguos)</div>
-    <div style="font-size:11px;color:var(--text3);margin-bottom:16px;">Puedes subir varios a la vez, de distintos meses y centros</div>
-    <label class="btn-upload" for="file-input-produccion" style="display:inline-block;">Seleccionar archivos</label>
-  </div>
-  <div id="produccion-content" style="display:none;flex-direction:column;flex:1;overflow:hidden;">
-    <div style="padding:6px 16px;border-bottom:1px solid var(--border);background:var(--bg2);display:flex;justify-content:space-between;align-items:center;flex-shrink:0;">
-      <span id="produccion-count" style="font-size:11px;color:var(--text3);">0 registros de producción cargados</span>
-      <label style="padding:3px 9px;background:#7c3aed;color:#fff;border-radius:5px;font-size:10px;font-weight:500;cursor:pointer;border:none;" for="file-input-produccion">＋ Agregar más archivos</label>
-    </div>
-    <div id="produccion-aviso-danio" style="display:none;padding:8px 16px;background:#78350f;color:#fde68a;font-size:11px;border-bottom:1px solid var(--border);flex-shrink:0;"></div>
-    <div style="padding:8px 16px 4px;border-bottom:1px solid var(--border);flex-shrink:0;">
-      <!-- FILA 1: CESFAM, Repositorio, Columna(s) a analizar -->
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:8px;">
-        <div class="filter-group">
-          <label>CESFAM</label>
-          <div style="position:relative;">
-            <input type="text" id="prod-cesfam-sel" list="prod-cesfam-datalist" autocomplete="off" placeholder="Todos" oninput="comboInputMark(this)" onfocus="comboFocus(this)" onblur="comboBlur(this)" style="width:200px;max-width:200px;padding-right:22px;box-sizing:border-box;">
-            <button type="button" onclick="comboClear('prod-cesfam-sel')" title="Volver a Todos" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;line-height:1;padding:3px;">✕</button>
-          </div>
-          <datalist id="prod-cesfam-datalist"></datalist>
-        </div>
-        <div class="filter-group" style="max-width:220px;">
-          <label>Repositorio</label>
-          <details id="prod-repositorio-details" style="border:1px solid var(--border);border-radius:6px;background:var(--bg2);">
-            <summary style="padding:5px 10px;cursor:pointer;font-size:11px;color:var(--text2);list-style:none;user-select:none;display:flex;align-items:center;justify-content:space-between;gap:6px;"><span id="prod-repositorio-summary-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;" title="">Todos</span><span style="display:flex;align-items:center;gap:4px;flex-shrink:0;"><button type="button" onclick="event.preventDefault(); event.stopPropagation(); limpiarRepositorioProduccion();" title="Volver a Todos" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;line-height:1;padding:0;">✕</button><span class="prod-valor-arrow" style="font-size:9px;color:var(--text3);">▾</span></span></summary>
-            <input type="text" id="prod-repositorio-buscar" placeholder="Buscar repositorio..." oninput="filtrarRepositorioCheckProduccion()" style="width:100%;box-sizing:border-box;padding:5px 8px;font-size:11px;border:none;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--bg);color:var(--text);outline:none;">
-            <div id="prod-repositorio-checks" style="max-height:180px;overflow-y:auto;padding:6px 8px;font-size:11px;"></div>
-          </details>
-          <input type="hidden" id="prod-repositorio-sel" value="">
-        </div>
-        <div class="filter-group" style="max-width:220px;">
-          <label>Columna</label>
-          <details id="prod-columnas-details" style="border:1px solid var(--border);border-radius:6px;background:var(--bg2);">
-            <summary style="padding:5px 10px;cursor:pointer;font-size:11px;color:var(--text2);list-style:none;user-select:none;display:flex;align-items:center;justify-content:space-between;gap:6px;"><span id="prod-columnas-summary-text" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;" title="">Todas</span><span style="display:flex;align-items:center;gap:4px;flex-shrink:0;"><button type="button" onclick="event.preventDefault(); event.stopPropagation(); limpiarColumnasProduccion();" title="Volver a Todas" style="background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;line-height:1;padding:0;">✕</button><span class="prod-valor-arrow" style="font-size:9px;color:var(--text3);">▾</span></span></summary>
-            <input type="text" id="prod-columnas-buscar" placeholder="Buscar columna..." oninput="filtrarColumnasCheckProduccion()" style="width:100%;box-sizing:border-box;padding:5px 8px;font-size:11px;border:none;border-top:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--bg);color:var(--text);outline:none;">
-            <div id="prod-columnas-checks" style="max-height:150px;overflow-y:auto;padding:6px 8px;font-size:11px;"></div>
-          </details>
-        </div>
-        <div id="prod-valores-por-columna-wrap" style="display:contents;"></div>
-      </div>
-      <!-- FILA 2: Funcionario, Agenda -->
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:8px;">
-        <div class="filter-group">
-          <label>Funcionario</label>
-          <div style="position:relative;">
-            <input type="text" id="prod-funcionario-buscar" list="prod-funcionario-datalist" autocomplete="off" placeholder="Todos" oninput="comboInputMark(this); onEscribirFuncionarioProduccion()" onfocus="comboFocus(this)" onblur="comboBlur(this)" style="width:220px;max-width:220px;padding-right:22px;box-sizing:border-box;">
-            <button type="button" onclick="limpiarFuncionarioProduccion()" title="Volver a Todos" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;line-height:1;padding:3px;">✕</button>
-          </div>
-          <datalist id="prod-funcionario-datalist"></datalist>
-          <input type="hidden" id="prod-funcionario-sel" value="">
-        </div>
-        <div class="filter-group">
-          <label>Agenda</label>
-          <div style="position:relative;">
-            <input type="text" id="prod-agenda-sel" list="prod-agenda-datalist" autocomplete="off" placeholder="Todas las agendas" oninput="comboInputMark(this)" onfocus="comboFocus(this)" onblur="comboBlur(this)" style="width:220px;max-width:220px;padding-right:22px;box-sizing:border-box;">
-            <button type="button" onclick="comboClear('prod-agenda-sel')" title="Volver a todas las agendas" style="position:absolute;right:3px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--text3);cursor:pointer;font-size:13px;line-height:1;padding:3px;">✕</button>
-          </div>
-          <datalist id="prod-agenda-datalist"></datalist>
-        </div>
-      </div>
-      <!-- FILA 3: Fechas + acciones -->
-      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
-        <div class="filter-group"><label>Desde</label><input type="date" id="prod-desde"></div>
-        <div class="filter-group"><label>Hasta</label><input type="date" id="prod-hasta"></div>
-        <button class="btn-stat" onclick="calcularProduccion()">Calcular</button>
-        <button class="btn-export" onclick="exportarExcelProduccion()">⬇ Excel</button>
-      </div>
-    </div>
-    <div class="stats-body" id="prod-body" style="display:flex;flex-direction:row;flex-wrap:wrap;gap:12px;align-items:stretch;overflow-x:hidden;">
-      <div class="stats-empty">Selecciona al menos un rango de fechas y haz clic en <strong>Calcular</strong>. Si eliges un Funcionario, puedes además elegir una Agenda específica para acotar el cruce.</div>
-    </div>
-  </div>
-</div>
-
-<!-- PANEL CITAS VS AGENDA -->
+<!-- Módulo Producción eliminado (dic 2026, decisión de Fabián): CASOME queda con Agenda, Estadísticas y Citas vs Agenda -->
 <div id="panel-citas" style="display:none;flex:1;flex-direction:column;overflow:hidden;padding:0;">
   <div id="citas-upload-zone" style="padding:40px 20px;text-align:center;">
     <div style="font-size:32px;margin-bottom:10px;">🗓</div>
@@ -524,18 +444,16 @@ function getColorCesfam(nombre) {
 // ═══ TABS ═══
 function switchTab(tab) {
   tabActual = tab;
-  ['agenda','stats','produccion','citas'].forEach(t=>{
+  ['agenda','stats','citas'].forEach(t=>{
     const el=document.getElementById('tab-'+t);
     if(el) el.classList.toggle('active', t===tab);
   });
   document.getElementById('filters').style.display = tab==='agenda' ? '' : 'none';
   document.getElementById('panel-agenda').classList.toggle('visible', tab==='agenda');
   document.getElementById('panel-stats').classList.toggle('visible', tab==='stats');
-  document.getElementById('panel-produccion').style.display = tab==='produccion' ? 'flex' : 'none';
   document.getElementById('panel-citas').style.display = tab==='citas' ? 'flex' : 'none';
   if(tab==='citas') setTimeout(actualizarUICitas, 0);
   if(tab==='stats') setTimeout(poblarSelectsStats, 0);
-  if(tab==='produccion') setTimeout(()=>{ poblarSelectsProduccion(); actualizarAgendaSelectProduccion(); }, 0);
 }
 
 // ═══ PARSER ═══
@@ -642,9 +560,37 @@ function textoBloqueo(b){
   const quien = b.tipo==='RECURSO' ? 'todo el profesional' : (b.tipo==='DIA' ? 'los '+b.dia.toLowerCase()+' de esta agenda' : 'esta agenda');
   return (b.motivo||'sin motivo') + (b.obs && b.obs!==b.motivo ? ' · '+b.obs : '') + ' (bloquea '+quien+')';
 }
+// ── Bloqueos parciales ──
+// SISMAULE no informa a qué hora es cada bloqueo. Regla (decisión de Fabián, dic 2026): si un día está
+// bloqueado pero ese profesional IGUAL tuvo citas en esa agenda ese día, el bloqueo era solo de algunas
+// horas y ese día NO se descuenta. (Ej. Astaburuaga usa bloqueos "REUNIÓN" de enero a julio completos.)
+let _diasConCitas = null, _diasConCitasFirma = '';
+const normAgDia = s => normAcento(s).replace(/[^A-Z0-9]/g,'');
+function diaConCitas(p, agenda, fecha){
+  if(!citas.length || !p) return false;
+  const firma = citas.length+'|'+profesionales.length;
+  if(!_diasConCitas || _diasConCitasFirma !== firma){
+    const t0 = performance.now();
+    _diasConCitas = new Set(); _diasConCitasFirma = firma;
+    const profsPorCesfam = new Map(), profDe = new Map();
+    profesionales.forEach(x=>{ const c=normAcento(x.cesfam); if(!profsPorCesfam.has(c)) profsPorCesfam.set(c,[]); profsPorCesfam.get(c).push(x); });
+    for(const c of citas){
+      const k0 = c.cesfam+'\u0001'+c.profesional;
+      let q = profDe.get(k0);
+      if(q === undefined){
+        q = buscarProfesionalProduccion(null, normAcento(c.profesional), profsPorCesfam.get(normAcento(c.cesfam))||[]) || null;
+        profDe.set(k0, q);
+      }
+      if(q) _diasConCitas.add(q.filename+'|'+normAgDia(c.agenda)+'|'+c.fechaISO);
+    }
+    console.info(`Bloqueos CASOME: índice de días con citas (${_diasConCitas.size}) en ${Math.round(performance.now()-t0)} ms`);
+  }
+  return _diasConCitas.has(p.filename+'|'+normAgDia(agenda)+'|'+fecha);
+}
 // p = profesional (objeto con codigo, nombre y cesfam)
 function esBloqueadoPorExcel(p, agenda, fecha){
   const b = bloqueoQueAplica(bloqueosDeProf(p), normBloq(agenda), fecha);
+  if(b && diaConCitas(p, agenda, fecha)) return {bloqueado:false, parcial:true, causa:textoBloqueo(b), b};
   return b ? {bloqueado:true, causa:textoBloqueo(b), b} : {bloqueado:false, causa:''};
 }
 async function cargarArchivosBloqueos(files){
@@ -913,31 +859,28 @@ async function cargarDatosPublicados(){
     indice=await r.json();
   }catch(err){ return; }
   document.body.classList.add('modo-publicado');
-  document.querySelector('#drop-area .drop-title').textContent='Cargando las agendas y la producción de todos los centros...';
-  document.querySelector('#drop-area .drop-sub').textContent='Demora unos 4 minutos. Deja esta pestaña a la vista mientras carga.';
-  document.querySelector('#produccion-upload-zone').innerHTML='<div style="font-size:32px;margin-bottom:10px;">📈</div><div style="font-size:14px;color:var(--text2);">Cargando la producción de todos los centros... (unos 4 minutos)</div>';
+  document.querySelector('#drop-area .drop-title').textContent='Cargando las agendas, citas y bloqueos de todos los centros...';
+  document.querySelector('#drop-area .drop-sub').textContent='Demora unos segundos.';
   const bajar=async ruta=>{
-    const r=await fetch('datos/'+ruta);
+    // no-cache: el navegador pregunta si el archivo cambió (así, tras una actualización mensual, nadie ve datos viejos)
+    const r=await fetch('datos/'+ruta,{cache:'no-cache'});
     if(!r.ok) throw new Error(ruta+': '+r.status);
     return new File([await r.blob()], ruta.split('/').pop());
   };
   document.getElementById('prof-count').textContent='Descargando agendas...';
-  document.getElementById('produccion-count').textContent='Descargando producción de todos los centros...';
   try{
-    const [agendas,produccionArch,citasArch,bloqueosArch]=await Promise.all([
+    // (la producción REM ya no se usa: el módulo Producción se eliminó en dic 2026)
+    const [agendas,citasArch,bloqueosArch]=await Promise.all([
       Promise.all((indice.agendas||[]).map(bajar)),
-      Promise.all((indice.produccion||[]).map(bajar)),
       Promise.all((indice.citas||[]).map(bajar)),
       Promise.all((indice.bloqueos||[]).map(bajar)),
     ]);
     if(bloqueosArch.length) await cargarArchivosBloqueos(bloqueosArch);
     if(agendas.length) cargarArchivos(agendas);
     if(citasArch.length) cargarArchivosCitas(citasArch);
-    if(produccionArch.length) cargarArchivosProduccion(produccionArch);
   }catch(err){
     console.error('No se pudieron descargar los datos publicados',err);
     document.getElementById('prof-count').textContent='No se pudieron descargar los datos. Recarga la página.';
-    document.getElementById('produccion-count').textContent='';
   }
 }
 window.addEventListener('DOMContentLoaded',()=>{ cargarDatosPublicados(); });
@@ -1966,7 +1909,7 @@ function calcularCitas(){
     <div style="font-size:9px;color:#34d399;text-transform:uppercase;letter-spacing:.8px;font-weight:700;margin-bottom:8px;">⚖ Eficiencia de la agenda${filtrosTxt?' · '+escCitas(filtrosTxt):''}</div>
     <div style="display:flex;flex-wrap:wrap;gap:24px;">
       ${kpi('Cupos de agenda', tot.cupos.toLocaleString('es-CL'), '#60a5fa', tot.cuposBloq ? `incluye ${tot.cuposBloq.toLocaleString('es-CL')} de agendas con la marca "BLOQUEADA" (igual reciben citas)` : '')}
-      ${conBloq ? kpi('Cupos bloqueados', tot.bloqueados.toLocaleString('es-CL'), '#ef4444', pct(tot.bloqueados,tot.cupos)+' de los cupos · es un máximo') : ''}
+      ${conBloq ? kpi('Cupos bloqueados', tot.bloqueados.toLocaleString('es-CL'), '#ef4444', pct(tot.bloqueados,tot.cupos)+' de los cupos · estimado') : ''}
       ${conBloq ? kpi('Cupos disponibles', disp(tot).toLocaleString('es-CL'), '#60a5fa', 'cupos − bloqueados') : ''}
       ${kpi('Citas agendadas', tot.citas.toLocaleString('es-CL'), '', '')}
       ${kpi('% Uso de la agenda', pct(tot.citas,disp(tot)), colorPct(tot.citas,disp(tot)), conBloq?'citas ÷ cupos disponibles':'citas ÷ cupos')}
@@ -2013,7 +1956,7 @@ function calcularCitas(){
     <tbody>${motivos.map(m=>`<tr>${td(escCitas(m.motivo))}${td(m.cupos.toLocaleString('es-CL'),1,'color:#ef4444')}${td(pct(m.cupos,tot.bloqueados),1)}${td(Object.entries(m.tipos).map(([t,n])=>`${t==='RECURSO'?'Profesional completo':(t==='DIA'?'Día de la semana':'Agenda')}: ${n}`).join(' · '),0,'font-size:10px;color:var(--text3);')}</tr>`).join('')}</tbody></table>
   </div>` : '';
 
-  const notaBloqHTML=conBloq ? `<div style="font-size:11px;color:var(--text3);background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.25);border-radius:6px;padding:8px 12px;flex-shrink:0;">🔒 <b>Cupos bloqueados = máximo posible.</b> Vienen de Administración de Bloqueos de SISMAULE (bloqueos de profesional, de agenda y de día; no se usan los de hora). SISMAULE no informa el horario de cada bloqueo, así que se cuenta el día completo: si una reunión duró solo unas horas, los bloqueados reales son menos y el % de uso real es menor. Por eso algunas filas pueden mostrar más citas que cupos disponibles.</div>` : '';
+  const notaBloqHTML=conBloq ? `<div style="font-size:11px;color:var(--text3);background:rgba(239,68,68,.06);border:1px solid rgba(239,68,68,.25);border-radius:6px;padding:8px 12px;flex-shrink:0;">🔒 <b>Cupos bloqueados (estimación).</b> Vienen de Administración de Bloqueos de SISMAULE (bloqueos de profesional, de agenda y de día; no se usan los de hora). SISMAULE no informa el horario de cada bloqueo, así que se cuenta el día completo, <b>salvo que ese día el profesional igual haya tenido citas en esa agenda</b>: en ese caso el bloqueo era de solo algunas horas y ese día no se descuenta. Es una estimación: puede haber filas con más citas que cupos disponibles (citas sin cupo o bloqueos de pocas horas en días sin citas).</div>` : '';
   body.innerHTML=resumenHTML+notaBloqHTML+tablaHTML+motivosHTML+usuariosHTML;
   body.scrollIntoView({behavior:'smooth', block:'start'});
 }
@@ -2312,11 +2255,12 @@ function renderSemana(){
       const excelCheck = bloqueosCargados ? esBloqueadoPorExcel(p, bl.agenda, fechaDia) : null;
       const esBloq = bloqueosCargados ? excelCheck.bloqueado : (ignorarBloqueadaHTML ? false : bl.bloqueada);
       const causaBloq = bloqueosCargados ? excelCheck.causa : '';
+      const bloqParcial = bloqueosCargados && excelCheck.parcial;
       div.style.background = esBloq ? '#ef444422' : color+'22';
       div.style.borderLeftColor = esBloq ? '#ef4444' : color;
       div.style.color = esBloq ? '#ef4444' : color;
       div.innerHTML=`<div class="block-name">${esBloq?'🔒 ':''}${bl.agenda}</div><div class="block-time">${hI}–${hF}</div>`;
-      div.title=`${feriadoDia?'🎉 FERIADO — '+feriadoDia+' (no se cuenta como cupo)\n':''}${esBloq?'🔒 BLOQUEADO'+(causaBloq?' — '+causaBloq:'')+'\n':''}${bl.agenda}\n${hI} – ${hF}\n${bl.durMin} min`;
+      div.title=`${feriadoDia?'🎉 FERIADO — '+feriadoDia+' (no se cuenta como cupo)\n':''}${esBloq?'🔒 BLOQUEADO'+(causaBloq?' — '+causaBloq:'')+'\n':''}${bloqParcial?'🔓 Bloqueo de algunas horas (ese día hubo citas, no se descuenta) — '+causaBloq+'\n':''}${bl.agenda}\n${hI} – ${hF}\n${bl.durMin} min`;
       if(feriadoDia){ div.style.opacity='.35'; div.style.textDecoration='line-through'; }
       col.appendChild(div);
     });
@@ -2356,7 +2300,8 @@ function recorrerBloqueadosEnRango(p, agendaNombre, fechaIni, fechaTer, diaNorm,
     const fecha = toStr(d);
     if(!FERIADOS[fecha]){
       const b = bloqueoQueAplica(relevantes, agendaN, fecha);
-      if(b){ count++; if(alBloquear) alBloquear(b, fecha); }
+      // bloqueo parcial: ese día hubo citas en esta agenda → no se descuenta
+      if(b && !diaConCitas(p, agendaNombre, fecha)){ count++; if(alBloquear) alBloquear(b, fecha); }
     }
     d.setUTCDate(d.getUTCDate()+7);
   }
@@ -3285,7 +3230,6 @@ function exportarCompleto(){
 
 // ═══ EVENTOS ═══
 document.getElementById('file-input').addEventListener('change',e=>{cargarArchivos(e.target.files);e.target.value='';});
-document.getElementById('file-input-produccion').addEventListener('change',e=>{cargarArchivosProduccion(e.target.files);e.target.value='';});
 document.getElementById('file-input-citas').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';cargarArchivosCitas(f);});
 document.getElementById('file-input-bloqueos').addEventListener('change',e=>{const f=[...e.target.files];e.target.value='';cargarArchivosBloqueos(f);});
 const dropArea=document.getElementById('drop-area');
